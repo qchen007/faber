@@ -1,0 +1,5 @@
+name: /plugin create
+description: 创建插件草稿
+action:
+  type: handler
+  target: builtin.plugin-creator.create

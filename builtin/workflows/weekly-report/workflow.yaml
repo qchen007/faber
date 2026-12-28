@@ -1,0 +1,6 @@
+name: weekly-report
+steps:
+  - collect
+  - deduplicate
+  - draft
+  - verify-sources

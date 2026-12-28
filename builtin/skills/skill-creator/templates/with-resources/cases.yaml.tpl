@@ -1,0 +1,2 @@
+- input: "{{example}}"
+  expected: "{{expected}}"

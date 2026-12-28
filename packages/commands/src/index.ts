@@ -1,0 +1,5 @@
+export * from './registry'
+export * from './spec/command-spec'
+export * from './parser/resolve'
+export * from './dispatch/dispatcher'
+export * from './completion'

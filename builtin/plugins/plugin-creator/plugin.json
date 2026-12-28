@@ -1,0 +1,11 @@
+{
+  "name": "builtin.plugin-creator",
+  "version": "0.1.0",
+  "permissions": [],
+  "commands": [
+    "commands/create.yaml"
+  ],
+  "handlers": {
+    "create": "handlers/create.ts"
+  }
+}

@@ -1,0 +1,6 @@
+- input: 创建一个周报技能
+  expected: 预览草稿
+- input: 创建同名技能
+  expected: 提示冲突
+- input: 创建技能
+  expected: 询问名称

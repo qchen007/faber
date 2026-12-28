@@ -1,0 +1,5 @@
+name: /skill create
+description: 创建技能草稿
+action:
+  type: skill
+  target: builtin.skill-creator
