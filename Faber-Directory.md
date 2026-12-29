@@ -2,7 +2,7 @@
 
 **目标设计 · TypeScript / Electron**　[当前功能和限制](./README.md) · [架构评审、用户流程和分期验收](./Faber-Architecture.md)
 
-本版按职责重组原有的 25 个逻辑模块。框架顶层和桌面功能目录已按本版重组，下面的详细路径同时包含后续规划。当前可运行范围见 [README](./README.md#工程结构)。从 `faber/` 的直接子项开始计层，示例目录不超过 8 层，文件路径不超过 9 层。
+本版按职责重组原有的 25 个逻辑模块。产品层按聊天、定时任务、插件与技能、项目与会话、设置划分。框架顶层和桌面功能目录已按本版重组，下面的详细路径同时包含后续规划。当前可运行范围见 [README](./README.md#工程结构)。从 `faber/` 的直接子项开始计层，示例目录不超过 8 层，文件路径不超过 9 层。
 
 ## 快速导航
 
@@ -25,7 +25,7 @@ faber/
 │   ├── artifacts/                                  # 草稿、修订、差异和保留规则
 │   ├── kernel/                                     # Agent 推理、轮次和上下文
 │   ├── sources/                                    # 可选，长期记忆与知识来源
-│   ├── automation/                                 # 可选，工作流、规划、协作和触发
+│   ├── automation/                                 # 本地定时规则，预留工作流、规划与协作
 │   ├── protocol/                                   # 进程通信契约
 │   ├── sdk/                                        # 客户端 SDK
 │   └── adapters/                                   # 独立的存储、模型、连接、隔离与诊断实现
@@ -90,19 +90,16 @@ faber/
 
 ## 从用户入口定位职责
 
-| 需求 | 入口 | 主要处理位置（目标） |
-|---|---|---|
-| 输入斜杠时看候选命令 | 对话输入框 | `app/desktop/src/renderer/features/tasks/composer/commands/` 与 `packages/commands/src/completion/` |
-| 创建技能 | `/skill create` | `builtin/commands/skill/create.yaml` 绑定 `builtin/skills/skill-creator/SKILL.md` |
-| 创建插件 | `/plugin create` | `builtin/plugins/plugin-creator/plugin.json` 注册包内 `commands/create.yaml`，分发到 `handlers/create.ts` |
-| 查看、修订和导出草稿 | 任务详情或成果列表 | `packages/artifacts/src/` 生成版本和差异，导出经 `packages/actions/src/` |
-| 安装或启用 | 扩展详情 | `packages/extensions/src/lifecycle/` 消费确认过的版本，按策略发布目录 |
-| 取消运行 | 取消按钮 | `packages/sdk/src/client/` 发出控制请求，由 `packages/runtime/src/host/runs/` 提交取消状态 |
-| 添加新工具实现 | 开发者 CLI | 从 `developer/templates/extensions/tool/` 起步，经 `developer/sdk/src/contributions/tool.ts` 声明贡献，经统一授权调用 |
+| 用户操作 | 桌面入口 | 核心实现 |
+| --- | --- | --- |
+| 新聊天与补全 | [chat](./app/desktop/src/renderer/features/chat/) | `commands` 解析和补全，Host 调度，`shared/execution` 处理取消和重试 |
+| 搜索、归档和项目分组 | [projects](./app/desktop/src/renderer/features/projects/) | `workspace`、`conversation` 与 `search` 经 Host 访问 SQLite |
+| 设置周期、立即执行、查看记录 | [schedules](./app/desktop/src/renderer/features/schedules/) | 运行进程检查规则，`automation/triggers` 计算应触发时刻，Host 新建运行 |
+| 创建技能或插件 | [extensions](./app/desktop/src/renderer/features/extensions/) | `/skill create` 静态绑定元技能，`/plugin create` 仅由内置元插件注册 |
+| 从聊天、项目或扩展库编辑草稿 | [shared/artifacts](./app/desktop/src/renderer/shared/artifacts/) | `packages/artifacts` 管理修订与差异，未来导出统一经过 `actions` |
+| 发送偏好与存储说明 | [settings](./app/desktop/src/renderer/features/settings/) | 当前窗口偏好，持久化模式由主进程的启动配置决定 |
 
-**注册边界**　`/plugin create` 仅由内置元插件注册一次。应用内置的插件管理命令处理安装、列表和停用等操作。普通插件不能覆盖系统命令。
-
-**路径边界**　`packages/commands/` 负责用户命令，`packages/protocol/` 负责进程通信，`developer/cli/` 提供工程开发命令。用户仍然可以使用开发者发布的 Agent、工具和工作流。
+执行与草稿是跨页面能力。各入口复用运行记录和修订，只有一套历史。以下目录以已实现路径为基础，未交付的细分能力按计划增补。
 
 <a id="desktop"></a>
 
@@ -115,30 +112,33 @@ app/
 └── desktop/                                        # Electron 桌面客户端
     └── src/                                        # 进程入口与依赖组装
         ├── renderer/                               # 用户界面
-        │   ├── features/                           # 按用户操作划分页面
-        │   │   ├── tasks/                          # 任务
-        │   │   │   ├── threads/                    # 会话列表、切换与归档
-        │   │   │   ├── list/                       # 按状态查看任务，复用同一运行详情
-        │   │   │   ├── messages/                   # 文本增量、引用与工具结果
-        │   │   │   ├── composer/                   # 输入、附件、工作区与文件授权范围
-        │   │   │   │   └── commands/               # 补全、参数提示和校验错误
-        │   │   │   ├── timeline/                   # 步骤进度与事件回放
-        │   │   │   ├── controls/                   # 取消、重试和恢复查看
-        │   │   │   └── approvals/                  # 展示待审批项与处理结果
-        │   │   ├── artifacts/                      # 成果，初期直接嵌入任务详情
-        │   │   │   ├── preview/                    # 预览、来源运行与使用范围
-        │   │   │   ├── revisions/                  # 编辑、比较与恢复为新修订
-        │   │   │   └── export/                     # 选择目标、确认覆盖和核对回执
-        │   │   ├── extensions/                     # 扩展
-        │   │   │   ├── skills/                     # 技能列表、版本与启停
-        │   │   │   └── plugins/                    # 插件安装、更新与移除
-        │   │   └── settings/                       # 偏好设置
-        │   │       ├── models/                     # 模型与服务商选择
-        │   │       ├── permissions/                # 查看及撤销已授予的权限
-        │   │       ├── data/                       # 临时或持久化模式、保留期限与删除
-        │   │       └── memory/                     # 查看、更正与删除记忆
-        │   └── state/                              # 界面视图状态与事件游标
-        │       └── use-runtime.ts                  # 恢复历史、提交任务和刷新运行结果
+        │   ├── App.tsx                             # 当前视图、聊天输入与侧栏折叠
+        │   ├── features/
+        │   │   ├── chat/                           # 以聊天为起点
+        │   │   │   ├── composer/                   # 输入框、本地命令和快捷入口
+        │   │   │   │   └── commands/               # 补全和参数提示
+        │   │   │   └── messages/                   # 用户输入、运行结果和草稿入口
+        │   │   ├── schedules/
+        │   │   │   └── Schedules.tsx               # 计划编辑、启停、立即执行与记录入口
+        │   │   ├── extensions/
+        │   │   │   └── Extensions.tsx              # 技能和插件分类、创建及草稿
+        │   │   ├── projects/
+        │   │   │   ├── Sidebar.tsx                 # 新聊天、导航、项目树和最近聊天
+        │   │   │   ├── ProjectView.tsx             # 项目聊天和项目文件
+        │   │   │   ├── ChatMenu.tsx                # 重命名、置顶、移动、归档和删除
+        │   │   │   └── Search.tsx                  # 搜索和已归档聊天
+        │   │   └── settings/
+        │   │       └── Settings.tsx                # 发送偏好与存储说明
+        │   ├── shared/                             # 仅放多个功能共用的界面能力
+        │   │   ├── Brand.tsx                       # 品牌图形
+        │   │   ├── execution/
+        │   │   │   └── RunControls.tsx             # 状态、取消和重试
+        │   │   └── artifacts/
+        │   │       ├── DraftList.tsx               # 项目与插件、技能的草稿摘要
+        │   │       └── RevisionDialog.tsx          # 编辑、历史比较与恢复
+        │   └── state/
+        │       ├── client.ts                       # 受限 SDK 客户端
+        │       └── use-runtime.ts                  # 工作区同步、会话加载、提交与事件
         ├── preload/                                # 受限桌面桥接
         │   └── bridge/                             # 固定方法与参数过滤
         │       └── agent.ts                        # 向页面暴露 agent.request
@@ -149,7 +149,7 @@ app/
         │   ├── credentials/                        # 系统凭据存取与引用解析
         │   └── processes/                          # 运行进程的启动、心跳与退出处理
         └── runtime/                                # 独立运行进程
-            ├── worker.ts                           # 接收主进程消息
+            ├── worker.ts                           # 接收消息，每 15 秒检查本地定时规则
             ├── gateway/                            # 协议消息与领域请求的双向转换
             └── bootstrap/                          # 仅在此选择并注入具体实现
                 ├── commands.ts                     # 绑定可信实现、内置来源与客户端版本
@@ -162,7 +162,7 @@ packages/
 ├── protocol/                                       # 进程间通信契约
 │   └── src/                                        # 共享类型与校验
 │       ├── commands/                               # 传输层控制指令
-│       │   └── protocol-command.ts                 # describe、history、start、retry、read、cancel、events、revisions、revise
+│       │   └── protocol-command.ts                 # describe、history、start、retry、read、cancel、events、revisions、revise、workspace、conversation、search
 │       ├── events/                                 # 事件体、帧顺序与结束状态
 │       └── transport/                              # 请求信封、应答、版本与错误码
 └── sdk/                                            # 客户端 SDK
@@ -187,7 +187,7 @@ packages/
 ```text
 packages/runtime/src/
 ├── domain/
-│   ├── sessions/                                   # 会话归属、范围和归档
+│   ├── sessions/                                   # 会话、项目、计划规则与草稿摘要契约
 │   ├── tasks/                                      # 输入、来源、父子关系与重试归属
 │   ├── runs/                                       # 运行标识、序号与合法状态转换
 │   └── errors.ts                                   # 可映射为用户提示的错误
@@ -294,9 +294,9 @@ packages/
 
 <a id="planning"></a>
 
-## 06　自动化（按需接入）
+## 06　定时规则与后续自动化
 
-工作流定义可复用的步骤。规划器生成同一种步骤结构，委派使用子任务，定时器只产生提交请求。四者可以分别交付。
+目前已实现本机日历规则。运行进程传入本机时间，Host 和 SQLite 负责提交与去重。后续工作流定义可复用的步骤。规划器生成同一种步骤结构，委派使用子任务，定时器只产生提交请求。四者可以分别交付。
 
 ```text
 packages/automation/src/
@@ -313,8 +313,8 @@ packages/automation/src/
 │   ├── workers/                                    # 独立上下文，权限不超过父任务
 │   └── aggregation/                                # 汇总结果、冲突与未完成项
 └── triggers/
-    ├── rules/                                      # 触发时间、周期、时区与事件条件
-    └── recovery/                                   # 触发键、去重与离线补偿
+    ├── rules/                                      # 本机时间和周期，预留跨时区与事件触发
+    └── recovery/                                   # 预留离线补偿，当前仅在匹配分钟执行
 ```
 
 窗口刷新只读已有运行。用户重试新建一次尝试。检查点续跑还要核对定义版本、未完成操作和当前授权。只有可恢复节点才能从检查点继续。现阶段仍按 [README](./README.md#会话与存储) 的中断处理方式执行。
@@ -337,7 +337,7 @@ packages/
     ├── storage/
     │   ├── sqlite/
     │   │   ├── migrations/                         # 结构版本、兼容读取和迁移
-    │   │   └── repositories/                       # 请求、运行、事件、修订、审批与调用记录
+    │   │   └── repositories/                       # 运行和修订，workspace.ts 处理项目、会话、计划和搜索
     │   ├── blobs/                                  # 暂存、内容校验与未引用文件回收
     │   └── indexes/                                # 全文及可选向量索引
     ├── models/
@@ -527,6 +527,7 @@ tests/
 │   │   ├── skill.test.ts                           # 自然语言和命令入口一致
 │   │   └── plugin.test.ts                          # 拒绝安装时只保留草稿
 │   ├── sessions/                                   # 切换会话、重载与取消
+│   ├── workspace.test.ts                           # 项目、搜索、归档和定时任务重启
 │   └── storage/                                    # 临时退出、持久化中断与旧库兼容
 └── evaluation/                                     # 质量评测
     ├── datasets/                                   # 技能触发、工具选择与结果样本

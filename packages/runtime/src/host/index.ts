@@ -1,4 +1,4 @@
-import { isActive, type Task } from '../domain'
+import { isActive, UserError, type Task, type Schedule } from '../domain'
 import { RunEvents } from '../events'
 import { revise } from '@faber/artifacts'
 import type { Executor } from '../ports/executor'
@@ -25,6 +25,22 @@ export class RuntimeHost {
 
   request(command: HostRequest): HostResult {
     switch (command.type) {
+      case 'workspace': {
+        const change = command.change
+        if (change?.type === 'saveSchedule' && !this.canSchedule(change.schedule.command)) {
+          return { kind: 'error', code: 'CONFLICT', message: '请选择可用的本地命令，并填写创建名称。' }
+        }
+        try {
+          return { kind: 'workspace', workspace: this.store.workspace(change) }
+        } catch (error) {
+          if (error instanceof UserError) return { kind: 'error', code: 'CONFLICT', message: error.message }
+          throw error
+        }
+      }
+      case 'search':
+        return { kind: 'matches', sessionIds: this.store.search(command.query) }
+      case 'conversation':
+        return { kind: 'history', entries: this.store.conversation(command.sessionId) }
       case 'describe':
         return { kind: 'description', commands: [...this.executor.suggestions], persistent: this.store.persistent }
       case 'history':
@@ -65,7 +81,25 @@ export class RuntimeHost {
     }
   }
 
-  private submit(command: Submission): HostResult {
+  private canSchedule(input: string) {
+    return this.executor.suggestions.some(({ name }) => {
+      if (name === '/help' || name === '/version') return input === name
+      if (name !== '/plugin create' && name !== '/skill create') return false
+      const arg = input.slice(name.length).trim()
+      return input.startsWith(name + ' ') && arg.length > 0 && arg.length <= 64
+    })
+  }
+
+  // The worker owns the clock. A timer only submits the stored command, never an executable.
+  tick(due: (item: Schedule) => string | undefined) {
+    for (const item of this.store.schedules()) {
+      const slot = item.enabled && due(item)
+      if (!slot || (item.lastSlot && item.lastSlot >= slot) || !this.canSchedule(item.command)) continue
+      this.submit({ type: 'start', sessionId: item.id, input: item.command, requestId: crypto.randomUUID() }, slot)
+    }
+  }
+
+  private submit(command: Submission, slot?: string): HostResult {
     const previous = this.store.byRequest(command.requestId)
     if (previous) {
       if (!sameSubmission(previous, command)) {
@@ -85,7 +119,7 @@ export class RuntimeHost {
     } else {
       task = { taskId: crypto.randomUUID(), sessionId: command.sessionId, input: command.input, createdAt: Date.now() }
     }
-    const entry = this.manager.enqueue(task, command.requestId, command.type)
+    const entry = this.manager.enqueue(task, command.requestId, command.type, slot)
     return { kind: 'entry', entry }
   }
 }

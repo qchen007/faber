@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client'
-import { ConfigProvider } from 'antd'
+import { App as AntApp, ConfigProvider } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import type { AgentBridge } from '@faber/sdk'
 import { App } from './App'
@@ -12,9 +12,9 @@ declare global {
 }
 
 createRoot(document.getElementById('root')!).render(
-  <ConfigProvider locale={zhCN} theme={{
-    token: { colorPrimary: '#5b53d8', borderRadius: 10, fontFamily: 'inherit' },
+  <ConfigProvider locale={zhCN} button={{ autoInsertSpace: false }} theme={{
+    token: { colorPrimary: '#5854cb', borderRadius: 9, fontFamily: 'inherit', controlHeight: 36 },
   }}>
-    <App />
+    <AntApp><App /></AntApp>
   </ConfigProvider>,
 )

@@ -1,11 +1,11 @@
 import { expect, test } from 'vitest'
 import { withDesktop } from '../desktop'
 
-test('扩展入口生成的草稿可以修订和比较，重启后成果与原始运行各自保留', async () => {
+test('插件与技能入口生成的草稿可以修订和比较，重启后成果与原始运行各自保留', async () => {
   await withDesktop(async page => {
-    await page.getByRole('button', { name: '扩展', exact: true }).click()
+    await page.getByRole('button', { name: '插件与技能', exact: true }).click()
     await page.getByRole('button', { name: '开始创建' }).first().click()
-    const input = page.getByRole('textbox', { name: '命令输入框' })
+    const input = page.getByRole('textbox', { name: '聊天输入框' })
     expect(await input.inputValue()).toBe('/skill create ')
     await input.fill('/skill create 修订验证')
     await input.press('Enter')
@@ -19,7 +19,7 @@ test('扩展入口生成的草稿可以修订和比较，重启后成果与原�
     await page.getByRole('dialog').getByRole('button', { name: '关闭草稿' }).click()
     expect(await page.locator('article').innerText()).not.toContain('补充内容')
   }, async page => {
-    await page.getByRole('button', { name: '成果', exact: true }).click()
+    await page.getByRole('button', { name: '插件与技能', exact: true }).click()
     await page.getByRole('button', { name: '打开草稿' }).click()
     const editor = page.getByRole('textbox', { name: '草稿内容' })
     expect(await editor.inputValue()).toContain('补充内容')

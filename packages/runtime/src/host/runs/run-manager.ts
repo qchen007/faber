@@ -15,13 +15,13 @@ export class RunManager {
     private readonly events: RunEvents,
   ) {}
 
-  enqueue(task: Task, requestId: string, operation: 'start' | 'retry') {
+  enqueue(task: Task, requestId: string, operation: 'start' | 'retry', slot?: string) {
     const run: Run = {
       runId: crypto.randomUUID(), taskId: task.taskId, status: 'queued',
       sequence: 1, text: '', updatedAt: Date.now(),
     }
     const entry = { task, run }
-    this.store.insert(entry, requestId, operation)
+    this.store.insert(entry, requestId, operation, slot)
     this.events.publish(run)
     queueMicrotask(() => {
       void this.execute(entry).catch(error => console.error('运行状态写入失败', error))

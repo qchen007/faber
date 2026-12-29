@@ -2,14 +2,15 @@ import { useEffect, useState } from 'react'
 import { Button, Input, Modal, Select } from 'antd'
 import { changedLines } from '@faber/artifacts'
 import { RequestError, type Revision } from '@faber/sdk'
-import { client } from '../../../state/client'
+import { client } from '../../state/client'
 
 interface Props {
   artifactId: string
+  saved(): void
   close(): void
 }
 
-export function RevisionDialog({ artifactId, close }: Props) {
+export function RevisionDialog({ artifactId, close, saved }: Props) {
   const [versions, setVersions] = useState<Revision[]>([])
   const [selected, setSelected] = useState(0)
   const [text, setText] = useState('')
@@ -42,6 +43,7 @@ export function RevisionDialog({ artifactId, close }: Props) {
     setError('')
     try {
       showLatest(await client.revise(artifactId, latest.revisionId, text))
+      saved()
     } catch (cause) {
       setError(cause instanceof RequestError ? cause.message : '保存失败，请核对最新版本。')
     } finally {

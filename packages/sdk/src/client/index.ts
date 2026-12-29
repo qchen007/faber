@@ -1,4 +1,4 @@
-import type { AgentBridge, ProtocolCommand, Response } from '@faber/protocol'
+import type { AgentBridge, ProtocolCommand, Response, WorkspaceChange } from '@faber/protocol'
 
 export class RequestError extends Error {
   constructor(readonly code: string, message: string) {
@@ -17,6 +17,9 @@ export function createClient(bridge: AgentBridge) {
   return {
     subscribe: bridge.subscribe?.bind(bridge),
     describe: () => request({ type: 'describe' }, 'description'),
+    workspace: async (change?: WorkspaceChange) => (await request({ type: 'workspace', change }, 'workspace')).workspace,
+    search: async (query: string) => (await request({ type: 'search', query }, 'matches')).sessionIds,
+    conversation: async (sessionId: string) => (await request({ type: 'conversation', sessionId }, 'history')).entries,
     history: async () => (await request({ type: 'history' }, 'history')).entries,
     start: async (input: string, sessionId: string = crypto.randomUUID(), requestId: string = crypto.randomUUID()) =>
       (await request({ type: 'start', input, sessionId, requestId }, 'entry')).entry,

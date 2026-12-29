@@ -31,6 +31,7 @@ test('旧库没有修订表时保留原始历史，新增草稿可在同一库�
     const host = createDesktopHost(store)
     const client = createClient({ request: async command => host.request(command) })
     const original = await client.read(runId)
+    expect((await client.workspace()).chats[0]?.title).toBe('/version')
     expect(original.artifactId).toBeUndefined()
     expect(original.run.text).toBe('Faber v0.1')
     const started = await client.start('/plugin create 兼容')

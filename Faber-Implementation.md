@@ -1,0 +1,89 @@
+# Faber 功能实现核查
+
+**本轮基线**　从 [6243220](https://github.com/qchen007/faber/commit/6243220fadb6cee2eb6d2dbbcda3a27792828c01) 的运行框架出发，以下状态已按聊天、项目与会话、定时任务、插件与技能、设置的桌面重构更新。详见[架构设计](./Faber-Architecture.md)、[目录](./Faber-Directory.md)与[开发计划](./Faber-Development-Plan.md)。
+
+**结论**　用户可在聊天中执行四条本地命令，在项目中组织对话和草稿，也可安排命令在应用运行期间重复执行。草稿能在来源聊天、项目文件和扩展库中查看及修订。真实模型调用、一般文件访问、确认导出和第三方扩展安装尚未开放。
+
+## 1. 当前交付与后续边界
+
+| 验收范围 | 已交付 | 剩余工作 |
+| --- | --- | --- |
+| 桌面产品结构 | 五个功能目录，运行和草稿共享组件。已移除旧的任务、成果一级导航 | 文件、审批和引用组件随真实调用场景接入 |
+| 运行可靠性 | 请求去重、超时后的同键核对入口、重连按钮、重试和补读 | 终态写入故障恢复、丢失响应的界面级故障测试 |
+| 持久化 | 旧会话自动补建索引，项目、聊天、计划、草稿共用同一数据库 | 大数据分页、保留期限、批量清理 |
+| Agent 与扩展 | 本地静态绑定及单轮推理端口，定时仅触发受限的本地命令 | 模型外发授权、工具、引用、安装和回滚 |
+
+## 2. 用户现在可以做什么
+
+| 功能入口 | 已接通 | 缺口 |
+| --- | --- | --- |
+| [新聊天](./app/desktop/src/renderer/features/chat/) | 命令补全、消息、运行状态、取消、重试和草稿预览。切换会话时分别保留当前窗口的输入 | 自然语言、多轮工具、消息附件、逐步计划与审批 |
+| [项目与会话](./app/desktop/src/renderer/features/projects/) | 新建与重命名项目、项目树与详情、标题和消息搜索、置顶、移动、归档、恢复、确认删除。文件列表显示关联草稿 | 项目级指令、文件授权、项目记忆和知识库 |
+| [定时任务](./app/desktop/src/renderer/features/schedules/Schedules.tsx) | 创建、编辑、启停、关联项目、立即执行及独立运行记录。支持每天、周一至周五和每周 | 后台常驻、离线补偿、时区选择、节假日历与通知 |
+| [插件与技能](./app/desktop/src/renderer/features/extensions/Extensions.tsx) | 分类型创建或找回草稿。与聊天和项目共用[修订编辑器](./app/desktop/src/renderer/shared/artifacts/RevisionDialog.tsx) | 市场、MCP 连接、安装、启用、更新、回滚 |
+| [设置](./app/desktop/src/renderer/features/settings/Settings.tsx) | 当前窗口的 Enter 发送偏好、存储模式说明 | 持久偏好、模型与凭据、权限撤销、通知和数据清理 |
+
+### 入口、资源与权限
+
+- [启动时注册](./builtin/commands/index.ts#L13)与运行时 `describe` 都只有 `/help`、`/version`、`/skill create`、`/plugin create`。它们均通过 `start` 创建运行。输入 `/` 看候选不创建运行。
+- [内置命令目录](./builtin/commands/)另有 12 条未注册声明。会话类为 `/new`、`/clear`、`/compact`，任务类为 `/tasks`、`/cancel`，技能类为 `/skill list|enable|disable`，插件类为 `/plugin list|install|disable|remove`。界面已有新建与取消按钮。目标中的技能安装与移除、插件启用、模型管理也尚未开放。
+- [技能创建](./builtin/skills/skill-creator/scripts/create.ts)使用基础模板与元数据校验。[插件创建](./builtin/plugins/plugin-creator/handlers/create.ts)使用最小清单，默认零权限。缺名称返回请求补充的提示，运行可为 `completed` 且没有产物。统计创建成功应检查 `artifactId`。
+- 带资源的技能模板、带技能的插件模板、[技能评测样例](./builtin/skills/skill-creator/evals/)、代码审查与数据分析说明、[文件插件清单](./builtin/plugins/filesystem/plugin.json)、[默认 Agent](./builtin/agents/default/agent.yaml) 和 [周报工作流](./builtin/workflows/weekly-report/workflow.yaml) 都没有接入默认执行路径。技能说明中的自动修改、检查触发条件等要求尚待实现。
+
+## 3. 框架逐项核查
+
+下表用原模块名追踪[原有 25 项职责](./Faber-Directory.md#mapping)。新增产物职责单列。跨行的原模块表示其职责发生了拆分。
+
+| 目标模块 | 原职责 | 已核实的实现 | 剩余工作 |
+| --- | --- | --- | --- |
+| [commands](./packages/commands/src/intent/index.ts) | commands | 局部。命令声明校验、空白分词、最长子命令、前缀补全，区分普通文本、已知命令、未知命令 | 引号与选项语义、参数模式、会话前提、查询和控制类命令。当前参数中的连续空白也会被合并 |
+| [runtime](./packages/runtime/src/host/index.ts) | domain、events、runtime、部分 scheduler | 可用。任务与尝试分离，请求去重、同键异参冲突、重试、取消、超时、终态保护、事件游标和启动中断恢复 | 会话和工作区摘要分页、受限并发队列、进度事件、持久化写入故障恢复。当前按微任务启动，未实现队列限流 |
+| [extensions](./packages/extensions/src/catalog/snapshots/index.ts) | capabilities、skills、plugins、hooks、部分 tools | 局部。静态来源与版本、同名和能力 ID 冲突检查、按来源停用、插件清单和技能元数据校验。仅信任打包时绑定的处理器 | 技能发现与加载、跨版本目录切换、持久化启停、保留名称规则、依赖、安装与回滚。工具、Agent、Hook 只有定义 |
+| [actions](./packages/actions/src/execution/invoke.ts) | security、部分 capabilities、tools、hooks | 局部。按来源核对权限集合，调用前复查绑定对象与取消信号。[桌面配置](./app/desktop/src/runtime/bootstrap/commands.ts#L13)只授予三种来源空权限集 | 文件与网络资源范围、可信审批、凭据引用、一次性决定、调用意图与回执、审计、脱敏。当前策略不足以开放外部写入 |
+| [artifacts](./packages/artifacts/src/revisions/index.ts) | 新增，承接部分 storage | 可用。技能与插件两类文本草稿，来源运行、不可变修订、版本冲突检查。差异显示首尾相同行之间的一段变化 | 分页、父修订及恢复来源、校验与确认依据、导出和保留策略。正文只校验非空与长度上限 64,000，编辑后不会自动验证格式 |
+| [kernel](./packages/kernel/src/loop/turns/run-turn.ts) | kernel、context、部分 memory | 局部。注入模型后可聚合单次文本流，检查取消。模型模拟测试通过 | 默认模型、上下文组装与预算、技能选择、工具回填、多轮终止和增量显示 |
+| [sources](./packages/sources/src/index.ts) | memory、knowledge | 定义。只有 `MemoryProvider.recall/write` 类型 | 持久化、授权、纠错、遗忘、资料接入、检索排序、来源及撤权失效 |
+| [automation](./packages/automation/src/index.ts) | planner、workflow、multi-agent、scheduler | 局部。日历规则与本机触发接通，同一计划的应触发时刻与排队运行原子写入。工作流仍仅有定义 | 工作流节点、检查点、离线处理、委派、规划及汇总 |
+| [protocol](./packages/protocol/src/commands/protocol-command.ts) | protocol、部分 events | 可用。v1 通道校验 12 种请求及响应。增加工作区读写、按会话读历史和搜索 | 分页、审批和文件导出协议，版本协商 |
+| [sdk](./packages/sdk/src/client/index.ts) | sdk、部分 events | 可用。12 个请求方法、可选订阅、结构化错误、[按运行去重与补读](./packages/sdk/src/stream/index.ts) | 重连自动化、重启后不确定请求的核对、动态目录刷新 |
+| [adapters](./packages/adapters/) | storage、models、mcp、sandbox、observability、部分 plugins | 局部。只有 SQLite 有可用实现。运行、事件、可选首版草稿同事务提交。内存和磁盘两种模式，旧库增表兼容，支持项目和会话索引、删除事务及计划时刻去重 | 文件与检索索引、[调用记录](./packages/adapters/storage/sqlite/repositories/tool-calls.ts)、模型服务、MCP、插件运行进程、隔离与诊断均未实现 |
+
+### 桌面、开发工具和交付
+
+| 区域 | 已接通 | 与设计的差距 |
+| --- | --- | --- |
+| [Main](./app/desktop/src/main/) 与 [Preload](./app/desktop/src/preload/bridge/agent.ts) | 单实例、窗口隔离、禁用页面 Node、来源与主框架校验、固定请求和事件桥、独立运行进程、10 秒 IPC 时限 | 进程退出可报告不可用，缺少心跳与重连。没有原生审批和凭据服务。Electron 渲染器沙箱不能替代第三方插件隔离 |
+| [运行进程](./app/desktop/src/runtime/worker.ts) | 启动层注入 SQLite 与可信命令，[网关](./app/desktop/src/runtime/gateway/index.ts)校验消息。Host 本身不导入 Electron、模型实现或传输协议 | 网关目前直接将校验后的请求交给同形的 Host 接口。扩展协议时需单测字段转换和版本兼容 |
+| [开发者 SDK](./developer/sdk/src/) 与 [CLI](./developer/cli/src/commands/) | SDK 重导出 8 类框架类型，开发命令不进入桌面补全 | `init/validate/test/pack` 都是 TODO，未提供可用 CLI、独立发布包、工程模板和接入指南 |
+| [构建](./package.json)与[测试](./tests/) | 类型检查、单元、契约、集成、真实 Electron 端到端和应用构建均可执行 | 没有安装包与签名发行流程。[评测目录](./tests/evaluation/)只有占位，未见自动执行的质量数据集或仓库内 CI 工作流 |
+
+结构上，五个界面功能目录和 11 个框架目录与设计一致。[依赖契约](./tests/contract/architecture/boundaries.test.ts)检查框架中的 TypeScript 导入路径。它不覆盖所有桌面层依赖或运行时权限。[旧包别名](./tsconfig.json#L20)仍有 6 个，当前项目源码未见引用，公开兼容性需在删除前另行确认。
+
+## 4. 基线问题的复核与跟踪
+
+以下故障和数据量来自上一轮在内存 SQLite、实际 Host 与 SDK 上的实验。本次对照新实现标记进展，区分代码改动和已验证的结果。
+
+| 计划项 | 发现 | 当前状态 |
+| --- | --- | --- |
+| A1 | 首次提交已接受但响应丢失，换键重发会生成两份草稿。复用同一键只有一份 | [界面](./app/desktop/src/renderer/state/use-runtime.ts)已保留超时操作并提供核对入口，失败时不立即清空输入。尚需测试进程断开、核对后再次发送及跨窗口恢复 |
+| 优先修复 A2 | 注入一次只对普通文本结果 `completed` 的 `store.update` 抛错，Host 时限设为 15 毫秒，70 毫秒后查询 | 只读到 `queued/running`，重试得到 `CONFLICT`。用同一存储重建 Host 后才转为 `interrupted`。[RunManager](./packages/runtime/src/host/runs/run-manager.ts#L70)在提交前清除了计时器和活动引用，非草稿提交失败只记录错误 |
+| A3 | 首份草稿后再运行 100 次命令，旧侧栏重载时找不到首份草稿 | [工作区查询](./packages/adapters/storage/sqlite/repositories/workspace.ts)已独立返回草稿摘要。自动测试确认旧草稿和会话可查，列表未分页 |
+| 随 A3 处理 | 同一草稿连续追加 100 个版本，每次正文为 10,000 个 ASCII 字符加序号 | 第 100 次保存返回 101 份正文，响应 JSON 约 1.02 MB。[Host](./packages/runtime/src/host/index.ts)每次读取并返回完整版本链。这里只测了数据量，没有测量实际 IPC 延迟 |
+| 对外操作前 B2、B3、C1 | 对比[普通文本与命令分发](./packages/runtime/src/host/dispatch/index.ts#L19)及[模型注入](./app/desktop/src/runtime/bootstrap/execution.ts#L5) | 命令会复核策略，普通文本直接调用注入的推理接口。模拟模型只收到普通文本。默认桌面未注入模型，没有观察到真实外发。接入远端前需要单独的外发授权和材料过滤 |
+| 数据治理 B4 | 检查[初始库](./packages/adapters/storage/sqlite/migrations/initial.ts)和[修订表](./packages/adapters/storage/sqlite/migrations/revisions.ts) | 开启持久化后，输入、运行输出和修订均为明文。首版内容同时见于运行预览与修订。只删修订不会清掉预览，切回临时模式也不会清理旧库 |
+| 扩展开放前 D1 | 检查[目录](./packages/extensions/src/catalog/snapshots/index.ts#L23)和[帮助、补全来源](./app/desktop/src/renderer/state/use-runtime.ts) | 唯一键由动作类型和目标组成，来源和版本是绑定属性。静态装配能拒绝重复项，但没有目录世代、别名保留及变更通知。界面在连接或重新连接时读取描述，动态停用后需显式刷新 |
+### 核查过的保护措施
+
+- 同一任务重复请求可去重，新键可新建尝试。迟到结果不能覆盖已提交的取消。[重放测试](./tests/integration/runtime/replay.test.ts)和[取消测试](./tests/integration/runtime/cancellation.test.ts)通过。
+- 旧版历史可以读取，旧记录不会自动生成可编辑草稿。冲突修订返回 `CONFLICT`，恢复历史版本会创建新版本，原运行输出不变。[旧库测试](./tests/integration/artifacts/legacy.test.ts)与[修订端到端测试](./tests/e2e/creators/revisions.test.ts)通过。
+- 未知命令不会转发给模型。实测 `/tasks`、`/clear`、`/plugin install demo` 均为未知命令，普通文本返回未接入模型提示。[approvals.test.ts](./tests/integration/runtime/approvals.test.ts)验证的是命令未开放与终态保护，不能证明已有审批流程。
+
+## 5. 本次验证记录
+
+| 检查 | 结果 | 覆盖范围 |
+| --- | --- | --- |
+| `npm test` | 18 个文件，35 项通过 | 原有 29 项及[工作区、时刻和会话管理测试](./tests/integration/runtime/workspace.test.ts) |
+| `npm run test:e2e` | 7 个文件，8 项通过 | 原有 Creator、重启、刷新、事件和[项目与定时任务操作](./tests/e2e/workspace.test.ts) |
+| 类型与构建 | 通过 | 端到端脚本包含严格类型检查和生产构建 |
+
+Windows 本机验证。时钟规则通过指定日期、模拟同一分钟重复检查及重建宿主验证，桌面测试覆盖手动触发和重启。未进行跨平台、长期驻留、真实模型或外部插件验证。

@@ -1,3 +1,4 @@
+import type { Workspace, WorkspaceChange } from '../../domain'
 import type { Executor } from '../../ports/executor'
 import type { RecordEntry } from '../../ports/run-store'
 import type { RunEvent } from '../../events'
@@ -8,6 +9,9 @@ export type Submission =
   | { type: 'retry'; taskId: string; requestId: string }
 
 export type HostRequest = Submission
+  | { type: 'workspace'; change?: WorkspaceChange }
+  | { type: 'conversation'; sessionId: string }
+  | { type: 'search'; query: string }
   | { type: 'describe' | 'history' }
   | { type: 'read' | 'cancel'; runId: string }
   | { type: 'events'; runId: string; after: number }
@@ -16,6 +20,8 @@ export type HostRequest = Submission
 
 export type HostResult =
   | { kind: 'description'; commands: Array<Executor['suggestions'][number]>; persistent: boolean }
+  | { kind: 'workspace'; workspace: Workspace }
+  | { kind: 'matches'; sessionIds: string[] }
   | { kind: 'history'; entries: RecordEntry[] }
   | { kind: 'entry'; entry: RecordEntry }
   | { kind: 'events'; events: RunEvent[] }

@@ -1,96 +1,97 @@
 import { useRef, useState } from 'react'
-import { Button, Tooltip, type InputRef } from 'antd'
-import {
-  AppstoreOutlined, FileTextOutlined, ProfileOutlined, SettingOutlined,
-  MenuFoldOutlined, MenuUnfoldOutlined, MessageOutlined, PlusOutlined,
-} from '@ant-design/icons'
+import { Button, Spin, type InputRef } from 'antd'
+import { ArrowLeftOutlined, MenuUnfoldOutlined, RightOutlined } from '@ant-design/icons'
 import { useRuntime } from './state/use-runtime'
-import { Messages } from './features/tasks/messages/Messages'
-import { Composer } from './features/tasks/composer/Composer'
-import { ArtifactList } from './features/artifacts/preview/ArtifactList'
-import { RevisionDialog } from './features/artifacts/revisions/RevisionDialog'
+import { Composer } from './features/chat/composer/Composer'
+import { Messages } from './features/chat/messages/Messages'
+import { Sidebar, type Page } from './features/projects/Sidebar'
+import { ProjectView } from './features/projects/ProjectView'
+import { Schedules } from './features/schedules/Schedules'
 import { Extensions } from './features/extensions/Extensions'
-import { Settings } from './features/settings/data/Settings'
-
-const pages = [
-  { name: '任务', icon: <ProfileOutlined /> },
-  { name: '成果', icon: <FileTextOutlined /> },
-  { name: '扩展', icon: <AppstoreOutlined /> },
-  { name: '设置', icon: <SettingOutlined /> },
-] as const
-
-function Mark() {
-  return <svg viewBox="0 0 40 40" aria-hidden="true">
-    <path fill="#5b53d8" d="M4 12 12 4H38L30 12ZM4 24 12 16H30L22 24Z" />
-    <path fill="#9992ff" d="M4 36 12 28H20L12 36Z" />
-  </svg>
-}
+import { Settings } from './features/settings/Settings'
+import { RevisionDialog } from './shared/artifacts/RevisionDialog'
+import { Mark } from './shared/Brand'
 
 export function App() {
-  const {
-    threads, active, thread, commands, ready, offline, persistent, busy, error,
-    startThread, selectThread, send: submit, retry, cancel,
-  } = useRuntime()
-  const [input, setInput] = useState('')
+  const runtime = useRuntime()
+  const { active, workspace, commands, ready, offline, persistent, turns, loading, busy, pending } = runtime
+  const [page, navigate] = useState<Page>('chat')
+  const [projectId, setProjectId] = useState<string>()
   const [collapsed, setCollapsed] = useState(false)
-  const editor = useRef<InputRef>(null)
-  const empty = !thread.turns.length
-  const [page, setPage] = useState<typeof pages[number]['name']>('任务')
   const [artifact, setArtifact] = useState<string>()
   const [enterToSend, setEnterToSend] = useState(true)
+  const [inputs, setInputs] = useState<Record<string, string>>({})
+  const editor = useRef<InputRef>(null)
+  const chat = workspace.chats.find(c => c.id === active)
+  const schedule = workspace.schedules.find(s => s.id === active)
+  const project = workspace.projects.find(p => p.id === (page === 'project' ? projectId : chat?.projectId))
+  const input = inputs[active] ?? ''
+  const empty = !turns.length
 
-  function select(id?: string) {
-    setPage('任务')
-    if (id) selectThread(id)
-    else startThread()
-    setInput('')
-    editor.current?.focus()
+  function openChat(id?: string) {
+    runtime.select(id)
+    navigate('chat')
+  }
+
+  function openProject(id: string) {
+    setProjectId(id)
+    navigate('project')
+  }
+
+  function setInput(value: string) {
+    setInputs(prev => ({ ...prev, [active]: value }))
+  }
+
+  function clearSent(id: string, sent?: string) {
+    setInputs(prev => prev[id]?.trim() === sent ? { ...prev, [id]: '' } : prev)
+  }
+
+  async function submit(input: string) {
+    if (await runtime.send(input)) clearSent(active, input)
+  }
+
+  async function reconcile() {
+    const request = runtime.uncertain
+    if (request && await runtime.reconcile() && request.input) clearSent(request.id, request.input)
+  }
+
+  function choose(command: string) {
+    const id = crypto.randomUUID()
+    setInputs(prev => ({ ...prev, [id]: command + ' ' }))
+    openChat(id)
   }
 
   return <div className="shell">
-    {!collapsed && <aside>
-      <div className="brand"><Mark /> Faber</div>
-      <Button size="large" icon={<PlusOutlined />} disabled={!ready} onClick={() => select()}>新建对话</Button>
-      <div className="pages">
-        {pages.map(item => <Button type="text" key={item.name} aria-label={item.name} icon={item.icon}
-          aria-current={page === item.name ? 'page' : undefined} onClick={() => setPage(item.name)}>
-          {item.name}
-        </Button>)}
-      </div>
-      <h2>最近对话</h2>
-      <nav>
-        {threads.map(item => <Button key={item.id} type="text" className={page === '任务' && item.id === active ? 'selected' : ''}
-          icon={<MessageOutlined />} onClick={() => select(item.id)}>
-          {item.turns[0]?.task.input ?? '新对话'}
-        </Button>)}
-      </nav>
-      <small>{persistent ? '对话保存在本机' : '对话仅保留在本次运行中'}</small>
-    </aside>}
+    <Sidebar {...{ runtime, page, navigate, openProject, openChat }} projectId={project?.id}
+      hidden={collapsed} collapse={() => setCollapsed(true)} />
     <main>
       <header>
-        <Tooltip title={collapsed ? '展开侧栏' : '收起侧栏'}>
-          <Button type="text" aria-label="切换侧栏" onClick={() => setCollapsed(!collapsed)}
-            icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />} />
-        </Tooltip>
-        <span className={offline ? 'error' : 'status'}>
-          {offline ? '本地运行时不可用' : commands.length ? '本地命令模式' : '正在连接…'}
-        </span>
+        {collapsed && <Button type="text" aria-label="展开侧栏" icon={<MenuUnfoldOutlined />} onClick={() => setCollapsed(false)} />}
+        {page === 'chat' && (schedule
+          ? <Button type="text" size="small" icon={<ArrowLeftOutlined />} onClick={() => navigate('schedules')}>定时任务</Button>
+          : project && <button className="breadcrumb" onClick={() => openProject(project.id)}>{project.name}<RightOutlined /></button>)}
+        {page === 'chat' && <strong>{chat?.title ?? '新聊天'}</strong>}
+        {offline
+          ? <Button onClick={runtime.reconnect} danger size="small">连接失败，重新连接</Button>
+          : <span className="status">{ready ? '本地命令模式' : '正在连接…'}</span>}
       </header>
-      {page === '成果' && <ArtifactList entries={threads.flatMap(item => item.turns)} open={setArtifact} />}
-      {page === '扩展' && <Extensions commands={commands} choose={name => {
-        setInput(name + ' ')
-        setPage('任务')
-      }} />}
-      {page === '设置' && <Settings persistent={persistent} enterToSend={enterToSend} onChange={setEnterToSend} />}
-      {artifact && <RevisionDialog artifactId={artifact} close={() => setArtifact(undefined)} />}
-      {page === '任务' && <>
+      {runtime.uncertain && <div role="alert" className="notice">请求响应超时，执行结果待确认。
+        <Button size="small" disabled={pending} onClick={reconcile}>核对原请求</Button>
+      </div>}
+      {page === 'project' && project && <ProjectView runtime={runtime} project={project} openChat={openChat} openDraft={setArtifact} />}
+      {page === 'schedules' && <Schedules runtime={runtime} openChat={openChat} />}
+      {page === 'extensions' && <Extensions commands={commands} drafts={workspace.drafts} open={setArtifact} choose={choose} />}
+      {page === 'settings' && <Settings persistent={persistent} enterToSend={enterToSend} onChange={setEnterToSend} />}
+      {page === 'chat' && (loading ? <Spin className="loading" /> : <>
         {empty ? <div className="intro">
           <Mark />
-          <h1>今天想创建什么？</h1>
-          <p>从技能或插件草稿开始，或输入 / 浏览本地命令。</p>
-        </div> : <Messages turns={thread.turns} busy={busy} onRetry={retry} onCancel={cancel} onOpen={setArtifact} />}
-        <Composer {...{ commands, editor, input, setInput, submit, empty, error, busy, ready, enterToSend }} />
-      </>}
+          <h1>{schedule ? '暂无运行记录' : '今天想做什么？'}</h1>
+          <p>{schedule ? '任务执行后，记录会显示在这里。' : '创建技能、起草插件，或输入 / 浏览本地命令。'}</p>
+        </div> : <Messages turns={turns} busy={busy} onRetry={runtime.retry} onCancel={runtime.cancel} onOpen={setArtifact} />}
+        {!schedule && <Composer key={active} {...{ commands, editor, input, setInput, empty, busy, ready, enterToSend }}
+          submit={submit} />}
+      </>)}
+      {artifact && <RevisionDialog artifactId={artifact} saved={() => void runtime.sync()} close={() => setArtifact(undefined)} />}
     </main>
   </div>
 }

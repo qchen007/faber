@@ -18,20 +18,18 @@ interface Props {
   setInput(value: string): void
   submit(value: string): Promise<void>
   empty: boolean
-  error: string
   busy: boolean
   ready: boolean
   enterToSend: boolean
 }
 
 export function Composer(props: Props) {
-  const { commands, editor, input, setInput, submit, empty, error, busy, ready, enterToSend } = props
+  const { commands, editor, input, setInput, submit, empty, busy, ready, enterToSend } = props
   const candidates = suggest(input, commands)
 
   async function send(value: string) {
     const prompt = value.trim()
     if (!prompt || busy) return
-    setInput('')
     await submit(prompt)
     editor.current?.focus()
   }
@@ -43,17 +41,16 @@ export function Composer(props: Props) {
   }
 
   return <section className={empty ? 'compose welcome' : 'compose'}>
-    {error && <p role="alert" className="error">{error}</p>}
     <div className="box">
       {!!candidates.length && <div className="suggestions">
         {candidates.map(item => <Button key={item.name} type="text" onClick={() => choose(item.name)}>
           <b>{item.name}</b> {item.description}
         </Button>)}
       </div>}
-      <Input.TextArea ref={editor} autoFocus variant="borderless" aria-label="命令输入框"
-        autoSize={{ minRows: 2, maxRows: 5 }} maxLength={4000}
+      <Input.TextArea ref={editor} autoFocus variant="borderless" aria-label="聊天输入框"
+        autoSize={{ minRows: 3, maxRows: 5 }} maxLength={4000}
         value={input} onChange={event => setInput(event.target.value)}
-        placeholder="输入命令，例如 /skill create 周报助手"
+        placeholder="输入 / 查看命令，或试试 /skill create 周报助手"
         onKeyDown={event => {
           if (event.nativeEvent.isComposing) return
           if (enterToSend && event.key === 'Enter' && !event.shiftKey) {
@@ -65,7 +62,7 @@ export function Composer(props: Props) {
         <Button type="text" size="small" icon={<CodeOutlined />} onClick={() => {
           setInput('/')
           editor.current?.focus()
-        }}>命令</Button>
+        }}>本地命令</Button>
         <Button aria-label="发送" type="primary" shape="circle" icon={<ArrowUpOutlined />}
           loading={ready && busy} disabled={!input.trim() || busy} onClick={() => void send(input)} />
       </footer>

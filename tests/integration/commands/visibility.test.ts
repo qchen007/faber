@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { desktopCommands } from '@desktop/runtime/bootstrap/commands'
-import { suggest } from '@desktop/renderer/features/tasks/composer/commands/suggest'
+import { suggest } from '@desktop/renderer/features/chat/composer/commands/suggest'
 
 test('用户只能补全已注册的命令，不暴露开发者 CLI', () => {
   const { suggestions } = desktopCommands()

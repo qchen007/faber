@@ -1,0 +1,101 @@
+import type { DatabaseSync } from 'node:sqlite'
+import { UserError, workspace, schedule, type WorkspaceChange } from '@faber/runtime/domain'
+
+export function schedules(db: DatabaseSync) {
+  return db.prepare(`SELECT s.*, c.projectId FROM schedules s JOIN chats c USING(id) ORDER BY s.rowid DESC`)
+    .all().map(({ lastSlot, ...row }) => ({
+      ...schedule.parse({ ...row, enabled: !!row.enabled }),
+      lastSlot: lastSlot === null ? null : String(lastSlot),
+    }))
+}
+
+export function readWorkspace(db: DatabaseSync) {
+  const chats = db.prepare(`SELECT id, coalesce(title, '新聊天') title, projectId, pinned, archived, updatedAt
+    FROM chats ORDER BY pinned DESC, updatedAt DESC, rowid DESC`).all()
+  // Only summaries cross IPC. Project files and the two creator libraries share these references.
+  const drafts = db.prepare(`SELECT v.artifactId, t.sessionId, v.kind, t.input, v.version, v.createdAt
+    FROM revisions v JOIN runs r ON r.runId=v.runId JOIN tasks t ON t.taskId=r.taskId
+    WHERE v.version=(SELECT max(version) FROM revisions WHERE artifactId=v.artifactId)
+    ORDER BY v.createdAt DESC, v.rowid DESC`).all()
+  return workspace.parse({
+    projects: db.prepare('SELECT * FROM projects ORDER BY rowid DESC').all(),
+    chats: chats.map(row => ({ ...row, pinned: !!row.pinned, archived: !!row.archived })),
+    schedules: schedules(db).map(({ lastSlot: _slot, ...item }) => item),
+    drafts,
+  })
+}
+
+export function searchChats(db: DatabaseSync, query: string) {
+  return db.prepare(`SELECT c.id FROM chats c WHERE instr(lower(c.title), lower(?)) > 0
+    OR EXISTS (SELECT 1 FROM tasks t JOIN runs r USING(taskId)
+      WHERE t.sessionId=c.id AND (instr(lower(t.input), lower(?)) > 0 OR instr(lower(r.text), lower(?)) > 0))`)
+    .all(query, query, query).map(row => String(row.id))
+}
+
+function checkProject(db: DatabaseSync, id?: string | null) {
+  if (id && !db.prepare('SELECT 1 FROM projects WHERE id=?').get(id)) throw new UserError('找不到项目。')
+}
+
+export function applyChange(db: DatabaseSync, change: WorkspaceChange) {
+  switch (change.type) {
+    case 'saveProject': {
+      const { id, name } = change.project
+      if (db.prepare('SELECT 1 FROM projects WHERE name=? COLLATE NOCASE AND id<>?').get(name, id)) {
+        throw new UserError('已有同名项目。')
+      }
+      db.prepare('INSERT INTO projects VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name').run(id, name)
+      return
+    }
+    case 'removeProject':
+      db.prepare('DELETE FROM projects WHERE id=?').run(change.id)
+      return
+    case 'createChat':
+      checkProject(db, change.projectId)
+      db.prepare('INSERT INTO chats(id, projectId, updatedAt) VALUES (?, ?, ?)').run(change.id, change.projectId, Date.now())
+      return
+    case 'saveSchedule': {
+      const { id, projectId, name, command, frequency, weekday, time, enabled } = change.schedule
+      checkProject(db, projectId)
+      if (db.prepare('SELECT 1 FROM schedules WHERE id=?').get(id)) {
+        db.prepare('UPDATE chats SET title=?, projectId=? WHERE id=?').run(name, projectId, id)
+      } else {
+        db.prepare('INSERT INTO chats(id, title, projectId, updatedAt) VALUES (?,?,?,?)').run(id, name, projectId, Date.now())
+      }
+      db.prepare(`INSERT INTO schedules(id, name, command, frequency, weekday, time, enabled)
+        VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, command=excluded.command,
+        frequency=excluded.frequency, weekday=excluded.weekday, time=excluded.time, enabled=excluded.enabled`)
+        .run(id, name, command, frequency, weekday, time, Number(enabled))
+      return
+    }
+    case 'removeSchedule':
+      if (db.prepare('DELETE FROM schedules WHERE id=?').run(change.id).changes) {
+        db.prepare('DELETE FROM chats WHERE id=? AND NOT EXISTS (SELECT 1 FROM tasks WHERE sessionId=?)')
+          .run(change.id, change.id)
+      }
+      return
+    case 'updateChat':
+    case 'deleteChat': {
+      const id = change.id
+      if (db.prepare('SELECT 1 FROM schedules WHERE id=?').get(id)) throw new UserError('请从定时任务管理该记录。')
+      if (change.type === 'updateChat') {
+        checkProject(db, change.projectId)
+        const result = db.prepare(`UPDATE chats SET title=coalesce(?,title), pinned=coalesce(?,pinned),
+          archived=coalesce(?,archived), projectId=CASE WHEN ? THEN ? ELSE projectId END WHERE id=?`)
+          .run(change.title ?? null, change.pinned == null ? null : Number(change.pinned),
+            change.archived == null ? null : Number(change.archived), Number(change.projectId !== undefined),
+            change.projectId ?? null, id)
+        if (!result.changes) throw new UserError('找不到聊天。')
+        return
+      }
+      const runs = 'SELECT runId FROM runs JOIN tasks USING(taskId) WHERE sessionId=?'
+      if (db.prepare(runs + " AND status IN ('queued','running')").get(id)) {
+        throw new UserError('请等运行结束后再删除聊天。')
+      }
+      db.prepare('DELETE FROM revisions WHERE runId IN (' + runs + ')').run(id)
+      db.prepare('DELETE FROM events WHERE runId IN (' + runs + ')').run(id)
+      db.prepare('DELETE FROM runs WHERE taskId IN (SELECT taskId FROM tasks WHERE sessionId=?)').run(id)
+      db.prepare('DELETE FROM tasks WHERE sessionId=?').run(id)
+      db.prepare('DELETE FROM chats WHERE id=?').run(id)
+    }
+  }
+}

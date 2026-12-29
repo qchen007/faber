@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { run, task } from '@faber/runtime/domain'
+import { run, task, workspace } from '@faber/runtime/domain'
 import { runEvent, type Listener } from '../events'
 import { revision } from '@faber/artifacts'
 import { protocolCommand, type ProtocolCommand } from '../commands/protocol-command'
@@ -14,6 +14,8 @@ export type Entry = z.infer<typeof entry>
 
 export const response = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('description'), commands: z.array(suggestion), persistent: z.boolean() }),
+  z.strictObject({ kind: z.literal('workspace'), workspace }),
+  z.strictObject({ kind: z.literal('matches'), sessionIds: z.array(z.uuid()) }),
   z.strictObject({ kind: z.literal('history'), entries: z.array(entry) }),
   z.strictObject({ kind: z.literal('entry'), entry }),
   z.strictObject({ kind: z.literal('revisions'), revisions: z.array(revision) }),

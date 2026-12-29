@@ -1,9 +1,11 @@
 import { DatabaseSync } from 'node:sqlite'
-import { task, run, type Run } from '@faber/runtime/domain'
+import { task, run, type Run, type WorkspaceChange } from '@faber/runtime/domain'
 import type { RecordEntry, RunStore } from '@faber/runtime'
 import type { Revision } from '@faber/artifacts'
 import { insertRevision, readRevisions } from './revisions'
 import { revisionSchema } from '../migrations/revisions'
+import { applyChange, readWorkspace, searchChats, schedules } from './workspace'
+import { workspaceSchema } from '../migrations/workspace'
 import { initialSchema } from '../migrations/initial'
 import { appendEvent, readEvents } from './events'
 
@@ -29,6 +31,7 @@ export class SqliteRunStore implements RunStore {
     this.db = new DatabaseSync(file)
     this.db.exec(initialSchema)
     this.db.exec(revisionSchema)
+    this.transaction(() => this.db.exec(workspaceSchema))
   }
 
   close() {
@@ -36,20 +39,51 @@ export class SqliteRunStore implements RunStore {
   }
 
   // A state change and its cursor must either both commit or both roll back.
-  private commit(next: Run, write: () => void) {
+  private transaction<T>(write: () => T) {
     this.db.exec('BEGIN IMMEDIATE')
     try {
-      write()
-      appendEvent(this.db, next)
+      const result = write()
       this.db.exec('COMMIT')
+      return result
     } catch (error) {
       this.db.exec('ROLLBACK')
       throw error
     }
   }
 
-  insert({ task, run }: RecordEntry, requestId: string, operation: 'start' | 'retry') {
+  private commit(next: Run, write: () => void) {
+    this.transaction(() => {
+      write()
+      appendEvent(this.db, next)
+    })
+  }
+
+  workspace(change?: WorkspaceChange) {
+    if (!change) return readWorkspace(this.db)
+    return this.transaction(() => {
+      applyChange(this.db, change)
+      return readWorkspace(this.db)
+    })
+  }
+
+  schedules() { return schedules(this.db) }
+
+  search(text: string) { return searchChats(this.db, text) }
+
+  conversation(sessionId: string) {
+    return this.db.prepare(query + ' WHERE t.sessionId=? ORDER BY r.rowid').all(sessionId).map(decode)
+  }
+
+  insert({ task, run }: RecordEntry, requestId: string, operation: 'start' | 'retry', slot?: string) {
     this.commit(run, () => {
+      if (slot) {
+        const claimed = this.db.prepare(`UPDATE schedules SET lastSlot=? WHERE id=? AND enabled=1
+          AND (lastSlot IS NULL OR lastSlot < ?)`).run(slot, task.sessionId, slot)
+        if (!claimed.changes) throw new Error('本次定时已处理')
+      }
+      this.db.prepare(`INSERT INTO chats(id, title, updatedAt) VALUES (?, substr(?,1,50), ?)
+        ON CONFLICT(id) DO UPDATE SET title=coalesce(chats.title, excluded.title), updatedAt=excluded.updatedAt`)
+        .run(task.sessionId, task.input, run.updatedAt)
       if (operation === 'start') {
         this.db.prepare('INSERT INTO tasks (taskId, sessionId, input, createdAt) VALUES (?, ?, ?, ?)')
           .run(task.taskId, task.sessionId, task.input, task.createdAt)
