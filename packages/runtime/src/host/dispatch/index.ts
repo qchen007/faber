@@ -14,12 +14,12 @@ export function createExecutor(
       return catalog.enabled().filter(permits)
         .map(({ spec: { name, description } }) => ({ name, description }))
     },
-    execute(input, signal) {
+    execute(input, signal, run) {
       signal.throwIfAborted()
       const intent = parseIntent(input, catalog.specs)
       if (intent.kind === 'prompt') {
         if (!infer) throw new UserError('尚未接入模型。当前支持本地命令，输入 /help 查看列表。')
-        return infer(intent.input, signal)
+        return infer(intent.input, signal, run)
       }
       if (intent.kind === 'command') {
         const selected = catalog.find(capabilityId(intent.spec.action))

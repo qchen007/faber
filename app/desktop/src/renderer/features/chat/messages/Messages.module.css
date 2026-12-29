@@ -1,0 +1,61 @@
+.panel {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.messages {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 16px 0;
+}
+.messages article {
+  width: var(--chat-width);
+  margin: 0 auto 32px;
+}
+.messages p {
+  font: var(--contentSize) / 1.8 var(--contentFont);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+:global([data-background]) .messages article {
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--surface);
+}
+.author {
+  overflow-wrap: anywhere;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+  margin-bottom: 9px;
+}
+.author svg {
+  width: 22px;
+}
+.user {
+  background: var(--bubble);
+  margin: 0 0 20px auto;
+  padding: 10px 16px;
+  width: fit-content;
+  max-width: 85%;
+  border-radius: 16px 16px 4px 16px;
+}
+.messages .draft {
+  padding: 16px 18px;
+  background: var(--codeBackground);
+  font: var(--codeSize) / 1.7 var(--codeFont);
+  margin: 8px 0 12px;
+  border-radius: 12px;
+}
+.error {
+  color: var(--error);
+}
+.panel .jump {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+}

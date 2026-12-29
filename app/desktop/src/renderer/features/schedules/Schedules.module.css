@@ -1,0 +1,65 @@
+.quiet,
+.card p {
+  color: var(--muted);
+}
+section .empty {
+  margin-top: 38px;
+  padding: 60px 12px;
+}
+.empty > span {
+  font-size: 32px;
+  color: var(--accent);
+}
+section .empty h2 {
+  color: var(--text);
+  margin-top: 12px;
+}
+.card {
+  margin-top: 22px;
+  padding: 20px;
+  border-radius: 15px;
+  border: 1px solid var(--edge);
+}
+.heading,
+.actions,
+.manage {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+}
+.heading strong {
+  flex: 1;
+  font-size: 1.14rem;
+  overflow-wrap: anywhere;
+}
+.card p {
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.card code {
+  overflow-wrap: anywhere;
+  color: var(--accent);
+}
+.actions {
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+.manage {
+  margin-left: auto;
+}
+.form {
+  display: grid;
+  gap: 14px;
+  margin-top: 18px;
+}
+.form label {
+  display: grid;
+  flex: 1;
+  gap: 5px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.line {
+  display: flex;
+  gap: var(--gap);
+}

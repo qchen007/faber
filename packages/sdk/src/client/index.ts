@@ -1,4 +1,4 @@
-import type { AgentBridge, ProtocolCommand, Response, WorkspaceChange } from '@faber/protocol'
+import type { AgentBridge, ModelCommand, ProtocolCommand, Response, SettingsCommand, WorkspaceChange } from '@faber/protocol'
 
 export class RequestError extends Error {
   constructor(readonly code: string, message: string) {
@@ -15,6 +15,19 @@ export function createClient(bridge: AgentBridge) {
   }
 
   return {
+    onProgress: bridge.onProgress?.bind(bridge),
+    async models(command: ModelCommand) {
+      if (!bridge.models) throw new RequestError('UNAVAILABLE', '此窗口无法访问模型设置。')
+      const result = await bridge.models(command)
+      if (result.kind === 'error') throw new RequestError('MODELS', result.message)
+      return result
+    },
+    async settings(command: SettingsCommand) {
+      if (!bridge.settings) throw new RequestError('UNAVAILABLE', '当前窗口无法访问本机设置。')
+      const result = await bridge.settings(command)
+      if (result.kind === 'error') throw new RequestError('SETTINGS', result.message)
+      return result
+    },
     subscribe: bridge.subscribe?.bind(bridge),
     describe: () => request({ type: 'describe' }, 'description'),
     workspace: async (change?: WorkspaceChange) => (await request({ type: 'workspace', change }, 'workspace')).workspace,

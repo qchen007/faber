@@ -1,10 +1,12 @@
 import { z } from 'zod'
+import { modelRef } from '../models'
 
 export const runStatus = z.enum(['queued', 'running', 'completed', 'failed', 'cancelled', 'interrupted'])
 export type RunStatus = z.infer<typeof runStatus>
 
 export const run = z.strictObject({
   runId: z.uuid(),
+  model: modelRef.optional(),
   taskId: z.uuid(),
   status: runStatus,
   text: z.string(),

@@ -1,0 +1,24 @@
+.note,
+.row {
+  overflow-wrap: anywhere;
+}
+.note {
+  color: var(--muted);
+  margin-top: 16px;
+  font-size: 0.93rem;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-lg);
+  padding: 16px 4px;
+  border-bottom: 1px solid var(--edge);
+}
+.row > div {
+  flex: 1;
+}
+.row small {
+  display: block;
+  font-size: 0.93rem;
+  margin-top: 4px;
+}

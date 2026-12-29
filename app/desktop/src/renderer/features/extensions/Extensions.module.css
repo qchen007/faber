@@ -1,0 +1,28 @@
+.creator {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-lg);
+  margin-top: 22px;
+  padding: 20px;
+  border-radius: 15px;
+  border: 1px solid var(--edge);
+}
+.creator > div {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.creator small {
+  display: block;
+  font-size: 0.93rem;
+  margin-top: 4px;
+}
+.creator i {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  background: var(--selected);
+  border-radius: 12px;
+  font-size: 20px;
+  color: var(--accent);
+}

@@ -2,11 +2,13 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { app, utilityProcess } from 'electron'
 import { RunEvents } from '@faber/runtime/events'
+import { inferenceRequest, isActive, type InferenceReply, type ModelCommand } from '@faber/protocol'
+import type { ModelService } from '../models/service'
 import { runEvent, responseEnvelope, type ProtocolCommand, type Response } from '@faber/protocol'
 
 const unavailable = { kind: 'error', code: 'UNAVAILABLE', message: '运行进程不可用，请重新启动 Faber。' } as const
 
-export function launchRuntime() {
+export function launchRuntime(models: ModelService) {
   const database = process.env.FABER_PERSIST_HISTORY === '1'
     ? join(app.getPath('userData'), 'history.sqlite')
     : ':memory:'
@@ -14,10 +16,20 @@ export function launchRuntime() {
   const pending = new Map<string, (result: Response) => void>()
   const events = new RunEvents()
   let stopped = false
+  const send = (inference: InferenceReply) => {
+    if (!stopped) worker.postMessage({ inference })
+  }
+  send(models.selection())
 
   worker.on('message', (data) => {
+    if (data?.inference) {
+      const request = inferenceRequest.safeParse(data.inference)
+      if (request.success) void models.handle(request.data, send)
+      return
+    }
     if (data?.event) {
       const event = runEvent.safeParse(data.event)
+      if (event.success && !isActive(event.data.status)) models.clear(event.data.runId)
       if (event.success) events.publish(event.data)
       return
     }
@@ -26,10 +38,17 @@ export function launchRuntime() {
   })
   worker.on('exit', () => {
     stopped = true
+    models.close()
     for (const finish of pending.values()) finish(unavailable)
   })
 
   return {
+    progress: models.subscribe.bind(models),
+    async configure(command: ModelCommand) {
+      const result = await models.request(command)
+      if (result.kind === 'catalog' && command.type !== 'list' && command.type !== 'test') send(models.selection())
+      return result
+    },
     subscribe: events.subscribe.bind(events),
     request(command: ProtocolCommand) {
       if (stopped) return unavailable
@@ -52,6 +71,6 @@ export function launchRuntime() {
         }
       })
     },
-    stop: () => worker.kill(),
+    stop: () => { models.close(); worker.kill() },
   }
 }

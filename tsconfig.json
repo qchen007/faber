@@ -17,6 +17,7 @@
       "@faber/runtime/domain": ["./packages/runtime/src/domain/index.ts"],
       "@faber/runtime/events": ["./packages/runtime/src/events/index.ts"],
       "@faber/adapters/storage": ["./packages/adapters/storage/index.ts"],
+      "@faber/adapters/models": ["./packages/adapters/models/index.ts"],
       "@faber/domain": ["./packages/runtime/src/domain/index.ts"],
       "@faber/events": ["./packages/runtime/src/events/index.ts"],
       "@faber/storage": ["./packages/adapters/storage/index.ts"],

@@ -9,8 +9,9 @@ import { workspaceSchema } from '../migrations/workspace'
 import { initialSchema } from '../migrations/initial'
 import { appendEvent, readEvents } from './events'
 
-const query = `SELECT r.*, t.sessionId, t.input, t.createdAt, a.artifactId
+const query = `SELECT r.*, t.sessionId, t.input, t.createdAt, a.artifactId, m.selection
   FROM runs r JOIN tasks t USING(taskId)
+  LEFT JOIN run_models m ON m.runId = r.runId
   LEFT JOIN revisions a ON a.runId = r.runId AND a.version = 1`
 
 function decode(row: Record<string, unknown>): RecordEntry {
@@ -18,7 +19,8 @@ function decode(row: Record<string, unknown>): RecordEntry {
   return {
     ...(row.artifactId ? { artifactId: String(row.artifactId) } : {}),
     task: task.parse({ taskId, sessionId, input, createdAt }),
-    run: run.parse({ taskId, runId, status, text, sequence, updatedAt }),
+    run: run.parse({ taskId, runId, status, text, sequence, updatedAt,
+      ...(row.selection ? { model: JSON.parse(String(row.selection)) } : {}) }),
   }
 }
 
@@ -92,6 +94,7 @@ export class SqliteRunStore implements RunStore {
         (runId, taskId, requestId, operation, status, text, sequence, updatedAt)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(run.runId, task.taskId, requestId, operation, run.status, run.text, run.sequence, run.updatedAt)
+      if (run.model) this.db.prepare('INSERT INTO run_models VALUES (?, ?)').run(run.runId, JSON.stringify(run.model))
     })
   }
 

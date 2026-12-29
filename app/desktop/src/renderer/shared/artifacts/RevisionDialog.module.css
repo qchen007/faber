@@ -1,0 +1,33 @@
+.revision {
+  display: grid;
+  gap: 14px;
+  max-height: 62vh;
+  overflow-y: auto;
+}
+.revision textarea,
+.diff pre {
+  font: var(--codeSize) / 1.7 var(--codeFont);
+}
+.diff pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.removed,
+.added {
+  margin: 4px 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+}
+.removed {
+  background: var(--diffRemoved);
+  color: var(--error);
+}
+.added {
+  background: var(--diffAdded);
+  color: var(--success);
+}
+.error {
+  color: var(--error);
+  margin-bottom: var(--gap);
+}

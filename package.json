@@ -11,6 +11,8 @@
   },
   "scripts": {
     "dev": "electron-vite dev",
+    "check:frontend": "biome check",
+    "format:frontend": "biome check --write",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "npm run build && vitest run --config vitest.e2e.config.ts",
@@ -26,6 +28,7 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
     "@types/node": "^24.0.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",

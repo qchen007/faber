@@ -1,0 +1,83 @@
+import { type Entry, isActive, type RunEvent, watchEvents } from '@faber/sdk'
+import { App } from 'antd'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { client, explain } from './client'
+import { latestReader } from './latest'
+import { useProgress } from './use-progress'
+
+export function useConversation(refreshWorkspace: () => Promise<unknown>) {
+  const { message } = App.useApp()
+  const [active, setActive] = useState<string>(() => crypto.randomUUID())
+  const [turns, setTurns] = useState<Entry[]>([])
+  const [loading, setLoading] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [reader] = useState(latestReader)
+  const session = useRef(active)
+
+  const load = useCallback(
+    () =>
+      reader.read(
+        () => client.conversation(session.current),
+        (entries) => {
+          setTurns(entries)
+          setFailed(false)
+          setLoading(false)
+        },
+        () => {
+          setFailed(true)
+          setLoading(false)
+        },
+      ),
+    [reader],
+  )
+
+  const select = useCallback(
+    (id?: string) => {
+      reader.invalidate()
+      session.current = id ?? crypto.randomUUID()
+      setActive(session.current)
+      setTurns([])
+      setFailed(false)
+      setLoading(!!id)
+      if (id) void load()
+    },
+    [reader, load],
+  )
+
+  const running = useMemo(
+    () => turns.map((entry) => entry.run).filter((run) => isActive(run.status)),
+    [turns],
+  )
+  const runningKey = running.map((run) => run.runId).join(',')
+  const progress = useProgress(
+    running
+      .filter((run) => run.model)
+      .map((run) => run.runId)
+      .join(','),
+  )
+  const notify = useMemo(() => watchEvents(running, client.events, () => void load()), [running, load])
+  const receive = useEffectEvent((event: RunEvent) => {
+    // A clock trigger can finish outside the current conversation.
+    if (!isActive(event.status)) void refreshWorkspace()
+    if (running.some((run) => run.runId === event.runId)) void notify(event)
+    else if (!isActive(event.status)) void load()
+  })
+  useEffect(() => client.subscribe?.(receive), [])
+  useEffect(() => {
+    if (!runningKey) return
+    void load()
+    const timer = setInterval(load, client.subscribe ? 15000 : 1000)
+    return () => clearInterval(timer)
+  }, [load, runningKey])
+
+  async function cancel(runId: string) {
+    try {
+      await client.cancel(runId)
+      await load()
+    } catch (cause) {
+      void message.error(explain(cause))
+    }
+  }
+
+  return { active, turns, progress, loading, failed, running: !!runningKey, select, load, cancel }
+}

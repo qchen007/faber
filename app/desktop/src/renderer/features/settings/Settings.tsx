@@ -1,25 +1,61 @@
-import { Switch } from 'antd'
+import { Alert, Button, Tabs } from 'antd'
+import { useEffect, useRef } from 'react'
+import page from '../../shared/Page.module.css'
+import type { ModelController } from '../../state/use-models'
+import type { SettingsController } from '../../state/use-settings'
+import { Appearance } from './appearance/Appearance'
+import { General } from './General'
+import { Models } from './models/Models'
 
+type Section = 'general' | 'appearance' | 'models'
 interface Props {
   persistent: boolean
-  enterToSend: boolean
-  onChange(send: boolean): void
+  settings: SettingsController
+  models: ModelController
+  section: Section
+  onNavigate(section: Section): void
 }
 
-export function Settings({ persistent, enterToSend, onChange }: Props) {
-  return <section className="feature-page">
-    <h1>设置</h1>
-    <div className="feature-row">
-      <div><strong>按 Enter 发送</strong><small>仅本次窗口生效。关闭后可点击发送按钮。</small></div>
-      <Switch aria-label="按 Enter 发送" checked={enterToSend} onChange={onChange} />
-    </div>
-    <div className="feature-row">
-      <div><strong>数据保留 · {persistent ? '本机持久化' : '临时会话'}</strong>
-        <small>{persistent
-          ? '输入、输出、事件和草稿各版本以明文保存在 history.sqlite，当前不会自动清理。'
-          : '关闭应用后，本次运行的会话与草稿将清空。已有本地数据库不会被删除。'}</small>
-        <small>启动时由环境变量 FABER_PERSIST_HISTORY 决定。1 为持久化，0 为临时会话。</small>
-      </div>
-    </div>
-  </section>
+export function Settings({ persistent, settings, models, section, onNavigate }: Props) {
+  const { value, setEnterToSend, error, warning, retry, busy } = settings
+  const sectionRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (error) sectionRef.current?.scrollTo({ top: 0 })
+  }, [error])
+  return (
+    <section className={page.page} ref={sectionRef}>
+      <h1>设置</h1>
+      {(error || warning) && (
+        <Alert
+          role="alert"
+          type={error ? 'error' : 'warning'}
+          showIcon
+          title={error || warning}
+          action={
+            error && (
+              <Button size="small" onClick={retry}>
+                重试
+              </Button>
+            )
+          }
+        />
+      )}
+      <Tabs
+        activeKey={section}
+        onChange={(key) => onNavigate(key === 'appearance' || key === 'models' ? key : 'general')}
+        items={[
+          {
+            key: 'general',
+            label: '通用',
+            disabled: busy,
+            children: (
+              <General persistent={persistent} enterToSend={value.enterToSend} onChange={setEnterToSend} />
+            ),
+          },
+          { key: 'appearance', label: '外观', children: <Appearance settings={settings} /> },
+          { key: 'models', label: '模型', disabled: busy, children: <Models controller={models} /> },
+        ]}
+      />
+    </section>
+  )
 }

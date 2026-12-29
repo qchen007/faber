@@ -2,6 +2,8 @@ import { z } from 'zod'
 import { run, task, workspace } from '@faber/runtime/domain'
 import { runEvent, type Listener } from '../events'
 import { revision } from '@faber/artifacts'
+import type { SettingsCommand, SettingsResponse } from '../settings'
+import type { ModelCommand, ModelResponse, ModelProgress } from '../models'
 import { protocolCommand, type ProtocolCommand } from '../commands/protocol-command'
 
 export const agentChannel = 'faber:agent:v1'
@@ -29,6 +31,9 @@ export const response = z.discriminatedUnion('kind', [
 export type Response = z.infer<typeof response>
 export const responseEnvelope = z.strictObject({ id: z.uuid(), result: response })
 export interface AgentBridge {
+  models?(command: ModelCommand): Promise<ModelResponse>
+  onProgress?(listener: (value: ModelProgress) => void): () => void
+  settings?(command: SettingsCommand): Promise<SettingsResponse>
   request(command: ProtocolCommand): Promise<Response>
   subscribe?(listener: Listener): () => void
 }

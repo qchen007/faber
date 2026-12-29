@@ -1,9 +1,11 @@
 import type { Draft } from '@faber/artifacts'
+import type { ModelRef, Run } from '../domain'
 
 export type ExecutionResult = string | Draft
 export interface Executor {
   readonly suggestions: readonly { name: string; description: string }[]
-  execute(input: string, signal: AbortSignal): ExecutionResult | Promise<ExecutionResult>
+  currentModel?(): ModelRef | undefined
+  execute(input: string, signal: AbortSignal, run?: Run): ExecutionResult | Promise<ExecutionResult>
 }
 
-export type Infer = (input: string, signal: AbortSignal) => Promise<string>
+export type Infer = (input: string, signal: AbortSignal, run?: Run) => Promise<string>

@@ -1,0 +1,54 @@
+.page {
+  min-width: 0;
+  width: var(--page-width);
+  margin: 15px auto 0;
+  padding: 0 6px 40px;
+  overflow: auto;
+}
+:global([data-background]) .page {
+  padding: 20px clamp(12px, 3vw, 26px) 36px;
+  background: var(--surface);
+  border-radius: 16px;
+  margin-bottom: 18px;
+}
+.page h1 {
+  font-size: 1.86rem;
+  font-weight: 600;
+  margin: 0 0 19px;
+}
+.page :where(h2) {
+  font-size: 1.14rem;
+  margin: 28px 0 10px;
+  font-weight: 600;
+}
+.page small,
+.quiet {
+  font-weight: 400;
+  color: var(--muted);
+}
+.title {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  margin-bottom: 14px;
+}
+.title > span {
+  font-size: 24px;
+  color: var(--accent);
+}
+.title h1 {
+  flex: 1;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.empty {
+  text-align: center;
+  border: 1px dashed var(--inputBorder);
+  color: var(--muted);
+  margin: 16px 0;
+  padding: 32px;
+  border-radius: 14px;
+  background: var(--sidebar);
+}

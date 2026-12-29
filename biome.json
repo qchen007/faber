@@ -1,0 +1,32 @@
+{
+  "files": {
+    "includes": [
+      "app/desktop/src/renderer/**",
+      "tests/unit/renderer/**",
+      "tests/integration/renderer/**",
+      "tests/contract/architecture/renderer.test.ts",
+      "tests/e2e/layout.test.ts",
+      "tests/e2e/appearance.test.ts",
+      "tests/e2e/models.test.ts",
+      "tests/e2e/creators/conflict.test.ts",
+      "tests/e2e/creators/revisions.test.ts",
+      "tests/e2e/sessions/composer.test.ts",
+      "tests/e2e/sessions/reconcile.test.ts",
+      "tests/e2e/desktop.ts",
+      "tests/e2e/workspace.test.ts"
+    ]
+  },
+  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 110 },
+  "javascript": {
+    "formatter": { "quoteStyle": "single", "semicolons": "asNeeded" }
+  },
+  "css": { "parser": { "cssModules": true } },
+  "linter": {
+    "rules": {
+      "a11y": {
+        "noLabelWithoutControl": { "level": "error", "options": { "inputComponents": ["Input", "Select"] } }
+      },
+      "correctness": { "useExhaustiveDependencies": "error", "useHookAtTopLevel": "error" }
+    }
+  }
+}

@@ -16,7 +16,10 @@ export class RunManager {
   ) {}
 
   enqueue(task: Task, requestId: string, operation: 'start' | 'retry', slot?: string) {
+    const previous = operation === 'retry' ? this.store.latest(task.taskId)?.run.model : undefined
+    const model = task.input.trimStart().startsWith('/') ? undefined : previous ?? this.executor.currentModel?.()
     const run: Run = {
+      ...(model && { model }),
       runId: crypto.randomUUID(), taskId: task.taskId, status: 'queued',
       sequence: 1, text: '', updatedAt: Date.now(),
     }
@@ -33,11 +36,23 @@ export class RunManager {
     return this.stop(run, 'cancelled', '已取消运行。')
   }
 
+  // Retry only the state write. A provider may already have billed the request.
+  private commit(run: Run, revision?: Revision) {
+    try {
+      this.store.update(run, revision)
+    } catch (error) {
+      const saved = this.store.find(run.runId)?.run
+      if (saved?.sequence === run.sequence && saved.status === run.status) return
+      if (!run.model || saved?.sequence !== run.sequence - 1) throw error
+      this.store.update(run, revision)
+    }
+  }
+
   private stop(run: Run, status: 'cancelled' | 'failed', message: string) {
     const next = transition(run, status, message)
-    this.store.update(next)
     this.active.get(run.runId)?.abort()
     this.active.delete(run.runId)
+    this.commit(next)
     this.events.publish(next)
     return next
   }
@@ -45,11 +60,14 @@ export class RunManager {
   private async execute({ task, run }: RecordEntry) {
     if (this.store.find(run.runId)?.run.status !== 'queued') return
     const running = transition(run, 'running')
-    this.store.update(running)
+    this.commit(running)
     const controller = new AbortController()
     this.active.set(run.runId, controller)
     const timer = setTimeout(() => {
-      if (!controller.signal.aborted) this.stop(running, 'failed', '任务已超过运行时限。')
+      if (!controller.signal.aborted) {
+        try { this.stop(running, 'failed', '任务已超过运行时限。') }
+        catch { console.error('无法写入超时状态。') }
+      }
     }, this.timeoutMs)
     controller.signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
     this.events.publish(running)
@@ -57,7 +75,7 @@ export class RunManager {
     let result: Run
     let initial: Revision | undefined
     try {
-      const output = await this.executor.execute(task.input, controller.signal)
+      const output = await this.executor.execute(task.input, controller.signal, running)
       if (controller.signal.aborted) return
       if (typeof output !== 'string') initial = firstRevision(run.runId, output)
       const text = typeof output === 'string' ? output : preview(output)
@@ -74,7 +92,7 @@ export class RunManager {
     // Cancellation can win while a provider is still resolving.
     if (!controller.signal.aborted) {
       try {
-        this.store.update(result, initial)
+        this.commit(result, initial)
       } catch (error) {
         if (!initial) throw error
         // A rolled-back draft cannot leave the run marked completed.

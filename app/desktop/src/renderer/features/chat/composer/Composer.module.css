@@ -1,0 +1,98 @@
+.compose {
+  flex-shrink: 0;
+  width: var(--chat-width);
+  margin: 0 auto 24px;
+}
+.compose[data-welcome] {
+  margin-bottom: auto;
+  padding-bottom: 10vh;
+}
+.box {
+  position: relative;
+  padding: 15px 16px 12px;
+  background: var(--surface);
+  border: 1px solid var(--inputBorder);
+  border-radius: 20px;
+  box-shadow: 0 8px 30px var(--shadow);
+}
+.box:focus-within {
+  border-color: var(--accent);
+  box-shadow:
+    0 6px 32px var(--shadow),
+    0 0 0 3px var(--selected);
+}
+.box .editor {
+  font-size: var(--contentSize);
+  font-family: var(--contentFont);
+  padding: 4px;
+  border: none;
+  box-shadow: none;
+}
+.box textarea.editor:focus {
+  outline: none;
+}
+.box textarea::placeholder {
+  color: var(--muted);
+}
+.tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 6px;
+}
+.tools button[aria-expanded] {
+  color: var(--muted);
+  font-size: 0.93rem;
+}
+.shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 22px;
+}
+.shortcuts button {
+  color: var(--text);
+  font-size: 0.93rem;
+  border-color: var(--edge);
+  box-shadow: 0 1px 3px var(--shadow);
+}
+.shortcuts svg {
+  color: var(--accent);
+  font-size: 15px;
+}
+.suggestions {
+  min-width: 0;
+  margin: 0;
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  padding: 6px;
+  width: min(370px, 100%);
+  max-height: min(270px, 35vh);
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  box-shadow: 0 6px 24px var(--shadow);
+  z-index: 1;
+}
+.suggestions button {
+  width: 100%;
+  justify-content: start;
+}
+.suggestions b {
+  width: 130px;
+  text-align: left;
+}
+@media (max-height: 640px) {
+  .compose[data-welcome] {
+    padding-bottom: 5vh;
+  }
+  .suggestions {
+    max-height: 164px;
+  }
+  .suggestions button {
+    height: 31px;
+  }
+}

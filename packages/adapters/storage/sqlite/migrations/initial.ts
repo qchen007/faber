@@ -20,6 +20,11 @@ export const initialSchema = `
   CREATE UNIQUE INDEX IF NOT EXISTS active_task ON runs(taskId)
     WHERE status IN ('queued', 'running');
 
+  CREATE TABLE IF NOT EXISTS run_models (
+    runId TEXT PRIMARY KEY REFERENCES runs(runId) ON DELETE CASCADE,
+    selection TEXT NOT NULL
+  ) STRICT;
+
   CREATE TABLE IF NOT EXISTS events (
     runId TEXT NOT NULL REFERENCES runs(runId),
     sequence INTEGER NOT NULL,

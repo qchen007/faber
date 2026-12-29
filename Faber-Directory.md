@@ -97,7 +97,7 @@ faber/
 | 设置周期、立即执行、查看记录 | [schedules](./app/desktop/src/renderer/features/schedules/) | 运行进程检查规则，`automation/triggers` 计算应触发时刻，Host 新建运行 |
 | 创建技能或插件 | [extensions](./app/desktop/src/renderer/features/extensions/) | `/skill create` 静态绑定元技能，`/plugin create` 仅由内置元插件注册 |
 | 从聊天、项目或扩展库编辑草稿 | [shared/artifacts](./app/desktop/src/renderer/shared/artifacts/) | `packages/artifacts` 管理修订与差异，未来导出统一经过 `actions` |
-| 发送偏好与存储说明 | [settings](./app/desktop/src/renderer/features/settings/) | 当前窗口偏好，持久化模式由主进程的启动配置决定 |
+| 发送偏好、外观、模型与存储说明 | [settings](./app/desktop/src/renderer/features/settings/) | 主进程保存应用偏好，聊天历史的持久化模式由启动配置决定 |
 
 执行与草稿是跨页面能力。各入口复用运行记录和修订，只有一套历史。以下目录以已实现路径为基础，未交付的细分能力按计划增补。
 
@@ -112,25 +112,40 @@ app/
 └── desktop/                                        # Electron 桌面客户端
     └── src/                                        # 进程入口与依赖组装
         ├── renderer/                               # 用户界面
-        │   ├── App.tsx                             # 当前视图、聊天输入与侧栏折叠
+        │   ├── App.tsx                             # 页面组合、会话选择和窗口偏好
+        │   ├── theme.ts                            # Ant Design 动态主题配置
+        │   ├── theme/                              # 明暗模式、颜色对比度和全局样式变量
+        │   ├── style.css                           # 基础样式，局部样式在同目录的 *.module.css
+        │   ├── shell/                              # 导航、当前页与全局快捷键
+        │   │   ├── Sidebar.tsx                     # 主导航和侧栏容器
+        │   │   ├── Header.tsx                      # 面包屑、连接状态与重连
+        │   │   └── use-chat-search.ts              # 搜索快捷键与弹窗作用域
         │   ├── features/
         │   │   ├── chat/                           # 以聊天为起点
-        │   │   │   ├── composer/                   # 输入框、本地命令和快捷入口
-        │   │   │   │   └── commands/               # 补全和参数提示
+        │   │   │   ├── use-chat-inputs.ts          # 按会话保留输入，按编辑版本清空
+        │   │   │   ├── composer/                   # 输入框、本地命令补全和快捷入口
         │   │   │   └── messages/                   # 用户输入、运行结果和草稿入口
         │   │   ├── schedules/
-        │   │   │   └── Schedules.tsx               # 计划编辑、启停、立即执行与记录入口
+        │   │   │   ├── Schedules.tsx               # 计划列表和操作反馈
+        │   │   │   ├── ScheduleForm.tsx            # 创建和编辑表单
+        │   │   │   └── ScheduleCard.tsx            # 启停、立即执行和记录入口
         │   │   ├── extensions/
         │   │   │   └── Extensions.tsx              # 技能和插件分类、创建及草稿
         │   │   ├── projects/
-        │   │   │   ├── Sidebar.tsx                 # 新聊天、导航、项目树和最近聊天
+        │   │   │   ├── ProjectTree.tsx             # 侧栏项目分组和最近聊天
+        │   │   │   ├── ChatRow.tsx                 # 侧栏、搜索和项目详情共用的会话行
         │   │   │   ├── ProjectView.tsx             # 项目聊天和项目文件
         │   │   │   ├── ChatMenu.tsx                # 重命名、置顶、移动、归档和删除
         │   │   │   └── Search.tsx                  # 搜索和已归档聊天
         │   │   └── settings/
-        │   │       └── Settings.tsx                # 发送偏好与存储说明
+        │   │       ├── Settings.tsx                # 设置导航
+        │   │       ├── General.tsx                 # 发送偏好与存储说明
+        │   │       ├── appearance/                 # 颜色模式、主题、背景、字体与缩放
+        │   │       └── models/                     # 连接、模型目录、默认模型和参数
         │   ├── shared/                             # 仅放多个功能共用的界面能力
         │   │   ├── Brand.tsx                       # 品牌图形
+        │   │   ├── commands.ts                     # 创建命令名称参数和计划选项
+        │   │   ├── Page.module.css                 # 功能页布局、标题和空状态
         │   │   ├── execution/
         │   │   │   └── RunControls.tsx             # 状态、取消和重试
         │   │   └── artifacts/
@@ -138,13 +153,22 @@ app/
         │   │       └── RevisionDialog.tsx          # 编辑、历史比较与恢复
         │   └── state/
         │       ├── client.ts                       # 受限 SDK 客户端
-        │       └── use-runtime.ts                  # 工作区同步、会话加载、提交与事件
+        │       ├── use-settings.ts                 # 本机偏好及实时预览
+        │       ├── use-models.ts                   # 模型配置和可用性
+        │       ├── use-progress.ts                 # 当前运行的临时生成进度
+        │       ├── workspace.ts                    # 普通、归档和计划会话分类与项目文件
+        │       ├── use-workspace.ts                # 索引刷新与变更操作
+        │       ├── use-conversation.ts             # 当前会话加载、事件补读和取消
+        │       ├── use-submission.ts               # 提交、重试和超时核对
+        │       └── use-runtime.ts                  # 连接状态与上述能力的组合入口
         ├── preload/                                # 受限桌面桥接
         │   └── bridge/                             # 固定方法与参数过滤
-        │       └── agent.ts                        # 向页面暴露 agent.request
+        │       └── agent.ts                        # 运行请求、事件订阅、设置、模型与临时进度通道
         ├── main/                                   # 主进程与可信操作
         │   ├── bootstrap/                          # 窗口创建、单实例锁与退出清理
         │   ├── ipc/                                # 请求来源验证与消息转发
+        │   ├── settings/                           # 版本化偏好、原子保存及背景图片副本
+        │   ├── models/                             # 模型目录、审批与受控外发
         │   ├── approvals/                          # 原生审批对话框与一次性决定
         │   ├── credentials/                        # 系统凭据存取与引用解析
         │   └── processes/                          # 运行进程的启动、心跳与退出处理

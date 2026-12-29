@@ -2,11 +2,14 @@ import { dueSlot } from '@faber/automation'
 import { createDesktopHost } from './bootstrap/execution'
 import { openStore } from './bootstrap/storage'
 import { handleRequest } from './gateway'
+import { WorkerModels } from './gateway/models'
 
-const host = createDesktopHost(openStore(process.argv[2]))
+const models = new WorkerModels(request => process.parentPort.postMessage({ inference: request }))
+const host = createDesktopHost(openStore(process.argv[2]), run => models.forRun(run), () => models.selected)
 host.subscribe(event => process.parentPort.postMessage({ event }))
 
 process.parentPort.on('message', ({ data }) => {
+  if (data?.inference) return models.receive(data.inference)
   const reply = handleRequest(host, data)
   if (reply) process.parentPort.postMessage(reply)
 })

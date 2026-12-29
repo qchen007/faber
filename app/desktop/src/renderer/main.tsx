@@ -1,8 +1,8 @@
-import { createRoot } from 'react-dom/client'
-import { App as AntApp, ConfigProvider } from 'antd'
-import zhCN from 'antd/locale/zh_CN'
 import type { AgentBridge } from '@faber/sdk'
+import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import { loadSettings, useSettings } from './state/use-settings'
+import { AppearanceProvider } from './theme/AppearanceProvider'
 import './style.css'
 
 declare global {
@@ -11,10 +11,15 @@ declare global {
   }
 }
 
-createRoot(document.getElementById('root')!).render(
-  <ConfigProvider locale={zhCN} button={{ autoInsertSpace: false }} theme={{
-    token: { colorPrimary: '#5854cb', borderRadius: 9, fontFamily: 'inherit', controlHeight: 36 },
-  }}>
-    <AntApp><App /></AntApp>
-  </ConfigProvider>,
-)
+function Desktop({ initial }: { initial: Awaited<ReturnType<typeof loadSettings>> }) {
+  const settings = useSettings(initial)
+  return (
+    <AppearanceProvider value={settings.value.appearance}>
+      <App settings={settings} />
+    </AppearanceProvider>
+  )
+}
+
+const root = document.getElementById('root')
+if (!root) throw new Error('缺少应用根元素')
+void loadSettings().then((initial) => createRoot(root).render(<Desktop initial={initial} />))

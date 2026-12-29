@@ -1,0 +1,99 @@
+.sidebar {
+  overflow-y: auto;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: clamp(224px, 22vw, 264px);
+  padding: 14px 13px 0;
+  background: var(--sidebar);
+  border-right: 1px solid var(--edge);
+  color: var(--text);
+  flex-shrink: 0;
+}
+.sidebar[hidden] {
+  display: none;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.6px;
+  color: var(--text);
+  padding: 3px 0 21px 9px;
+}
+.brand button {
+  margin-left: auto;
+  color: var(--muted);
+}
+.primary,
+.foot {
+  display: grid;
+  gap: 3px;
+}
+.primary button,
+.foot button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  border-radius: var(--radius);
+  gap: 11px;
+  text-align: left;
+  min-height: 40px;
+  padding: 0 13px;
+}
+.primary button > span,
+.foot button > span {
+  font-size: 17px;
+}
+.primary .create {
+  color: var(--accent);
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.primary button:hover,
+.foot button:hover {
+  background: var(--hover);
+}
+.sidebar button[aria-current] {
+  color: var(--accent);
+  background: var(--selected);
+}
+.primary kbd {
+  margin-left: auto;
+  font: 0.8rem var(--uiFont);
+  color: var(--muted);
+  border: 1px solid var(--inputBorder);
+  padding: 2px 5px;
+  border-radius: 5px;
+}
+.foot {
+  border-top: 1px solid var(--edge);
+  padding: 10px 0 15px;
+}
+.foot small {
+  padding-left: 13px;
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+@media (max-width: 660px) {
+  .sidebar {
+    width: 36vw;
+    padding: 8px 7px 0;
+  }
+  .primary kbd {
+    display: none;
+  }
+  .primary button,
+  .foot button {
+    padding: 0 6px;
+    gap: 5px;
+    min-height: 34px;
+  }
+  .brand {
+    padding: 0 0 10px;
+    font-size: 1rem;
+  }
+}

@@ -1,97 +1,216 @@
-import { useRef, useState } from 'react'
-import { Button, Spin, type InputRef } from 'antd'
-import { ArrowLeftOutlined, MenuUnfoldOutlined, RightOutlined } from '@ant-design/icons'
-import { useRuntime } from './state/use-runtime'
+import { Button, Spin } from 'antd'
+import { useState } from 'react'
+import styles from './App.module.css'
 import { Composer } from './features/chat/composer/Composer'
 import { Messages } from './features/chat/messages/Messages'
-import { Sidebar, type Page } from './features/projects/Sidebar'
-import { ProjectView } from './features/projects/ProjectView'
-import { Schedules } from './features/schedules/Schedules'
+import { useChatInputs } from './features/chat/use-chat-inputs'
 import { Extensions } from './features/extensions/Extensions'
+import type { ChatActions } from './features/projects/ChatRow'
+import { ProjectTree } from './features/projects/ProjectTree'
+import { ProjectView } from './features/projects/ProjectView'
+import { Search } from './features/projects/Search'
+import { Schedules } from './features/schedules/Schedules'
 import { Settings } from './features/settings/Settings'
 import { RevisionDialog } from './shared/artifacts/RevisionDialog'
 import { Mark } from './shared/Brand'
+import { Header } from './shell/Header'
+import { type Route, Sidebar } from './shell/Sidebar'
+import { useChatSearch } from './shell/use-chat-search'
+import { useModels } from './state/use-models'
+import { useRuntime } from './state/use-runtime'
+import type { SettingsController } from './state/use-settings'
+import { projectContents } from './state/workspace'
 
-export function App() {
-  const runtime = useRuntime()
-  const { active, workspace, commands, ready, offline, persistent, turns, loading, busy, pending } = runtime
-  const [page, navigate] = useState<Page>('chat')
-  const [projectId, setProjectId] = useState<string>()
+export function App({ settings }: { settings: SettingsController }) {
+  const inputs = useChatInputs()
+  const [route, navigate] = useState<Route>({ page: 'chat' })
+  const models = useModels(route.page === 'settings' && route.section === 'models')
+  const available = !!models.selected?.ready
+  const runtime = useRuntime(inputs.accept, available)
+  const { active, workspace, commands, ready, offline, persistent, turns, loading, canSend, pending } =
+    runtime
+  const { projects, visible, archived, drafts, schedules } = workspace
+  const { searching, openSearch, closeSearch } = useChatSearch()
   const [collapsed, setCollapsed] = useState(false)
   const [artifact, setArtifact] = useState<string>()
-  const [enterToSend, setEnterToSend] = useState(true)
-  const [inputs, setInputs] = useState<Record<string, string>>({})
-  const editor = useRef<InputRef>(null)
-  const chat = workspace.chats.find(c => c.id === active)
-  const schedule = workspace.schedules.find(s => s.id === active)
-  const project = workspace.projects.find(p => p.id === (page === 'project' ? projectId : chat?.projectId))
-  const input = inputs[active] ?? ''
+  const { enterToSend } = settings.value
+  const { page } = route
+  const chat = workspace.chats.find((c) => c.id === active)
+  const schedule = workspace.scheduleById.get(active)
+  const project = projects.find(
+    (p) => p.id === (route.page === 'project' ? route.projectId : chat?.projectId),
+  )
+  const input = inputs.read(active)
+  const sending = runtime.submitting
+  const target = workspace.chats.find((c) => c.id === runtime.uncertain?.sessionId)
   const empty = !turns.length
 
   function openChat(id?: string) {
+    closeSearch()
     runtime.select(id)
-    navigate('chat')
+    navigate({ page: 'chat' })
   }
 
-  function openProject(id: string) {
-    setProjectId(id)
-    navigate('project')
-  }
-
-  function setInput(value: string) {
-    setInputs(prev => ({ ...prev, [active]: value }))
-  }
-
-  function clearSent(id: string, sent?: string) {
-    setInputs(prev => prev[id]?.trim() === sent ? { ...prev, [id]: '' } : prev)
-  }
-
-  async function submit(input: string) {
-    if (await runtime.send(input)) clearSent(active, input)
-  }
-
-  async function reconcile() {
-    const request = runtime.uncertain
-    if (request && await runtime.reconcile() && request.input) clearSent(request.id, request.input)
+  function openProject(projectId: string) {
+    navigate({ page: 'project', projectId })
   }
 
   function choose(command: string) {
     const id = crypto.randomUUID()
-    setInputs(prev => ({ ...prev, [id]: command + ' ' }))
+    inputs.change(id, `${command} `)
     openChat(id)
   }
 
-  return <div className="shell">
-    <Sidebar {...{ runtime, page, navigate, openProject, openChat }} projectId={project?.id}
-      hidden={collapsed} collapse={() => setCollapsed(true)} />
-    <main>
-      <header>
-        {collapsed && <Button type="text" aria-label="展开侧栏" icon={<MenuUnfoldOutlined />} onClick={() => setCollapsed(false)} />}
-        {page === 'chat' && (schedule
-          ? <Button type="text" size="small" icon={<ArrowLeftOutlined />} onClick={() => navigate('schedules')}>定时任务</Button>
-          : project && <button className="breadcrumb" onClick={() => openProject(project.id)}>{project.name}<RightOutlined /></button>)}
-        {page === 'chat' && <strong>{chat?.title ?? '新聊天'}</strong>}
-        {offline
-          ? <Button onClick={runtime.reconnect} danger size="small">连接失败，重新连接</Button>
-          : <span className="status">{ready ? '本地命令模式' : '正在连接…'}</span>}
-      </header>
-      {runtime.uncertain && <div role="alert" className="notice">请求响应超时，执行结果待确认。
-        <Button size="small" disabled={pending} onClick={reconcile}>核对原请求</Button>
-      </div>}
-      {page === 'project' && project && <ProjectView runtime={runtime} project={project} openChat={openChat} openDraft={setArtifact} />}
-      {page === 'schedules' && <Schedules runtime={runtime} openChat={openChat} />}
-      {page === 'extensions' && <Extensions commands={commands} drafts={workspace.drafts} open={setArtifact} choose={choose} />}
-      {page === 'settings' && <Settings persistent={persistent} enterToSend={enterToSend} onChange={setEnterToSend} />}
-      {page === 'chat' && (loading ? <Spin className="loading" /> : <>
-        {empty ? <div className="intro">
-          <Mark />
-          <h1>{schedule ? '暂无运行记录' : '今天想做什么？'}</h1>
-          <p>{schedule ? '任务执行后，记录会显示在这里。' : '创建技能、起草插件，或输入 / 浏览本地命令。'}</p>
-        </div> : <Messages turns={turns} busy={busy} onRetry={runtime.retry} onCancel={runtime.cancel} onOpen={setArtifact} />}
-        {!schedule && <Composer key={active} {...{ commands, editor, input, setInput, empty, busy, ready, enterToSend }}
-          submit={submit} />}
-      </>)}
-      {artifact && <RevisionDialog artifactId={artifact} saved={() => void runtime.sync()} close={() => setArtifact(undefined)} />}
-    </main>
-  </div>
+  function onRemoved(id: string) {
+    if (id === active && page === 'chat') runtime.select()
+  }
+
+  const actions: ChatActions = {
+    projects,
+    onOpen: openChat,
+    async onUpdate(id, patch) {
+      const saved = await runtime.updateChat(id, patch)
+      if (saved && patch.archived) onRemoved(id)
+      return saved
+    },
+    async onDelete(id) {
+      const deleted = await runtime.deleteChat(id)
+      if (deleted) onRemoved(id)
+      return deleted
+    },
+  }
+
+  return (
+    <div className={styles.shell}>
+      <Sidebar
+        {...{ page, ready, persistent }}
+        hidden={collapsed}
+        onNavigate={navigate}
+        onNewChat={() => openChat()}
+        onSearch={openSearch}
+        onCollapse={() => setCollapsed(true)}
+      >
+        <ProjectTree
+          actions={actions}
+          available={visible}
+          ready={ready}
+          projectId={project?.id}
+          selectedChat={page === 'chat' ? active : undefined}
+          selectedProject={route.page === 'project' ? route.projectId : undefined}
+          onSave={runtime.saveProject}
+          onOpenProject={openProject}
+        />
+      </Sidebar>
+      {searching && <Search {...{ actions, visible, archived }} onClose={closeSearch} />}
+      <main className={styles.main}>
+        <Header
+          {...{ collapsed, project, offline, ready }}
+          schedule={!!schedule}
+          hasCommands={!!commands.length}
+          modelName={models.selected?.model.displayName}
+          modelReady={available}
+          onModels={() => navigate({ page: 'settings', section: 'models' })}
+          title={page === 'chat' ? (chat?.title ?? '新聊天') : undefined}
+          onExpand={() => setCollapsed(false)}
+          onReconnect={runtime.reconnect}
+          onOpenProject={openProject}
+          onSchedules={() => navigate({ page: 'schedules' })}
+        />
+        {runtime.uncertain && (
+          <div role="alert" className={styles.notice}>
+            <span>“{target?.title ?? '新聊天'}”请求响应超时，执行结果待确认。</span>
+            <Button size="small" disabled={pending} onClick={runtime.reconcile}>
+              核对原请求
+            </Button>
+          </div>
+        )}
+        {page === 'project' && project && (
+          <ProjectView
+            project={project}
+            actions={actions}
+            {...projectContents(workspace, project.id)}
+            onOpenDraft={setArtifact}
+            onCreateChat={runtime.createChat}
+            onSave={runtime.saveProject}
+            onRemove={async (id) => {
+              const removed = await runtime.removeProject(id)
+              if (removed) openChat()
+              return removed
+            }}
+          />
+        )}
+        {page === 'schedules' && (
+          <Schedules
+            {...{ schedules, projects, commands, persistent, ready }}
+            canRun={runtime.canSubmit}
+            onOpenChat={openChat}
+            onSave={runtime.saveSchedule}
+            onRemove={runtime.removeSchedule}
+            onRun={(item) => runtime.submit({ source: 'schedule', input: item.command, sessionId: item.id })}
+          />
+        )}
+        {page === 'extensions' && (
+          <Extensions commands={commands} drafts={drafts} onOpenDraft={setArtifact} onChoose={choose} />
+        )}
+        {route.page === 'settings' && (
+          <Settings
+            persistent={persistent}
+            settings={settings}
+            models={models}
+            section={route.section}
+            onNavigate={(section) => navigate({ page: 'settings', section })}
+          />
+        )}
+        {page === 'chat' &&
+          (loading ? (
+            <Spin className={styles.loading} />
+          ) : (
+            <>
+              {empty ? (
+                <div className={styles.intro}>
+                  <Mark />
+                  <h1>{schedule ? '暂无运行记录' : '今天想做什么？'}</h1>
+                  <p>
+                    {schedule
+                      ? '任务执行后，记录会显示在这里。'
+                      : available
+                        ? '模型仅接收本次输入。输入 / 浏览本地命令。'
+                        : '创建技能、起草插件，或输入 / 浏览本地命令。'}
+                  </p>
+                </div>
+              ) : (
+                <Messages
+                  turns={turns}
+                  progress={runtime.progress}
+                  canRetry={canSend}
+                  onRetry={runtime.retry}
+                  onCancel={runtime.cancel}
+                  onOpenDraft={setArtifact}
+                />
+              )}
+              {!schedule && (
+                <Composer
+                  key={active}
+                  modelReady={available}
+                  modelUnavailable={!!models.selected && !available}
+                  {...{ commands, empty, enterToSend, canSend }}
+                  input={input.text}
+                  isSubmitting={sending?.sessionId === active && sending.source !== 'retry'}
+                  onChange={(text) => inputs.change(active, text)}
+                  onSubmit={(command) => runtime.submit(inputs.prepare(active, command))}
+                />
+              )}
+            </>
+          ))}
+        {artifact && (
+          <RevisionDialog
+            key={artifact}
+            artifactId={artifact}
+            onSaved={() => void runtime.refreshWorkspace()}
+            onClose={() => setArtifact(undefined)}
+          />
+        )}
+      </main>
+    </div>
+  )
 }

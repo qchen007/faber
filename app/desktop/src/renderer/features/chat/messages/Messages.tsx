@@ -1,34 +1,70 @@
-import { useEffect, useRef } from 'react'
+import { ArrowDownOutlined, FileTextOutlined } from '@ant-design/icons'
+import { type Entry, isActive } from '@faber/sdk'
 import { Button } from 'antd'
-import { FileTextOutlined } from '@ant-design/icons'
-import { isActive, type Entry } from '@faber/sdk'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Mark } from '../../../shared/Brand'
 import { RunControls } from '../../../shared/execution/RunControls'
+import styles from './Messages.module.css'
 
 interface Props {
   turns: Entry[]
+  progress: Record<string, string>
   onCancel(runId: string): void
   onRetry(taskId: string): void
-  onOpen(artifactId: string): void
-  busy: boolean
+  onOpenDraft(artifactId: string): void
+  canRetry: boolean
 }
 
-export function Messages({ turns, onOpen, ...controls }: Props) {
+export function Messages({ turns, progress, onOpenDraft, ...controls }: Props) {
   const list = useRef<HTMLDivElement>(null)
+  const [following, setFollowing] = useState(true)
   const last = turns.at(-1)?.run
-  useEffect(() => {
-    if (list.current) list.current.scrollTop = list.current.scrollHeight
-  }, [last?.runId, last?.sequence])
-  return <div className="messages" ref={list} aria-live="polite">
-    {turns.map(entry => {
-      const { task, run, artifactId } = entry
-      return <article key={run.runId}>
-        <p className="user">{task.input}</p>
-        <div className="author"><Mark />Faber</div>
-        {!isActive(run.status) && <p className={run.status === 'failed' ? 'error' : artifactId ? 'draft-body' : ''}>{run.text}</p>}
-        {artifactId && <Button icon={<FileTextOutlined />} onClick={() => onOpen(artifactId)}>查看与修订草稿</Button>}
-        <RunControls entry={entry} {...controls} />
-      </article>
-    })}
-  </div>
+  useLayoutEffect(() => {
+    if ((last || Object.keys(progress).length) && following && list.current)
+      list.current.scrollTop = list.current.scrollHeight
+  }, [last, following, progress])
+
+  return (
+    <section className={styles.panel} aria-label="聊天消息">
+      <div
+        className={styles.messages}
+        ref={list}
+        role="log"
+        aria-label="消息记录"
+        onScroll={({ currentTarget: node }) => {
+          setFollowing(node.scrollHeight - node.clientHeight - node.scrollTop < 48)
+        }}
+      >
+        {turns.map((entry) => {
+          const { task, run, artifactId } = entry
+          return (
+            <article key={run.runId}>
+              <p className={styles.user}>{task.input}</p>
+              <div className={styles.author}>
+                <Mark />
+                {run.model?.name ?? 'Faber'}
+              </div>
+              {isActive(run.status) && progress[run.runId] && <p>{progress[run.runId]}</p>}
+              {!isActive(run.status) && (
+                <p className={run.status === 'failed' ? styles.error : artifactId ? styles.draft : undefined}>
+                  {run.text}
+                </p>
+              )}
+              {artifactId && (
+                <Button icon={<FileTextOutlined />} onClick={() => onOpenDraft(artifactId)}>
+                  查看与修订草稿
+                </Button>
+              )}
+              <RunControls entry={entry} {...controls} />
+            </article>
+          )
+        })}
+      </div>
+      {!following && (
+        <Button className={styles.jump} icon={<ArrowDownOutlined />} onClick={() => setFollowing(true)}>
+          回到底部
+        </Button>
+      )}
+    </section>
+  )
 }

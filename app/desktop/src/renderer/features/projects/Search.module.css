@@ -1,0 +1,10 @@
+.switch {
+  margin: 18px 0 10px;
+}
+.list {
+  max-height: 50vh;
+  overflow-y: auto;
+}
+.quiet {
+  color: var(--muted);
+}
