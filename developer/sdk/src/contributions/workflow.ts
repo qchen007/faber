@@ -1,4 +1,1 @@
-export interface WorkflowDefinition {
-  name: string
-  steps: string[]
-}
+export type { WorkflowDefinition } from '@faber/automation'

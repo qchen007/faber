@@ -1,6 +1,7 @@
 import { z } from 'zod'
-import { run, task } from '@faber/domain'
-import { runEvent, type Listener } from '@faber/events'
+import { run, task } from '@faber/runtime/domain'
+import { runEvent, type Listener } from '../events'
+import { revision } from '@faber/artifacts'
 import { protocolCommand, type ProtocolCommand } from '../commands/protocol-command'
 
 export const agentChannel = 'faber:agent:v1'
@@ -8,13 +9,14 @@ export const eventChannel = 'faber:events:v1'
 export const requestEnvelope = z.strictObject({ id: z.uuid(), command: protocolCommand })
 const suggestion = z.strictObject({ name: z.string(), description: z.string() })
 export type Suggestion = z.infer<typeof suggestion>
-export const entry = z.strictObject({ task, run })
+export const entry = z.strictObject({ task, run, artifactId: z.uuid().optional() })
 export type Entry = z.infer<typeof entry>
 
 export const response = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('description'), commands: z.array(suggestion), persistent: z.boolean() }),
   z.strictObject({ kind: z.literal('history'), entries: z.array(entry) }),
   z.strictObject({ kind: z.literal('entry'), entry }),
+  z.strictObject({ kind: z.literal('revisions'), revisions: z.array(revision) }),
   z.strictObject({ kind: z.literal('events'), events: z.array(runEvent) }),
   z.strictObject({
     kind: z.literal('error'),

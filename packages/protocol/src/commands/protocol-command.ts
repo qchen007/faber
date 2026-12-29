@@ -1,11 +1,14 @@
 import { z } from 'zod'
-import { inputText } from '@faber/domain'
+import { inputText } from '@faber/runtime/domain'
+import { content } from '@faber/artifacts'
 
 export const protocolCommand = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('describe') }),
   z.strictObject({ type: z.literal('history') }),
   z.strictObject({ type: z.literal('start'), sessionId: z.uuid(), requestId: z.uuid(), input: inputText }),
   z.strictObject({ type: z.literal('retry'), taskId: z.uuid(), requestId: z.uuid() }),
+  z.strictObject({ type: z.literal('revisions'), artifactId: z.uuid() }),
+  z.strictObject({ type: z.literal('revise'), artifactId: z.uuid(), baseRevisionId: z.uuid(), content }),
   z.strictObject({ type: z.literal('read'), runId: z.uuid() }),
   z.strictObject({ type: z.literal('cancel'), runId: z.uuid() }),
   z.strictObject({ type: z.literal('events'), runId: z.uuid(), after: z.int().nonnegative() }),

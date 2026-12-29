@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react'
-import { isActive } from '@faber/domain'
-import { createClient, RequestError, type Entry, type Suggestion } from '@faber/sdk'
-import { mergeEntry, newThread, restoreThreads } from '../features/chat/threads'
-
-const client = createClient(window.agent)
+import { watchEvents, isActive, RequestError, type Entry, type Suggestion } from '@faber/sdk'
+import { mergeEntry, newThread, restoreThreads } from '../features/tasks/threads'
+import { client } from './client'
 
 export function useRuntime() {
   const [threads, setThreads] = useState(() => [newThread()])
@@ -15,8 +13,8 @@ export function useRuntime() {
   const [error, setError] = useState('')
   const thread = threads.find(item => item.id === active)!
   const pending = threads.flatMap(item => item.turns)
-    .filter(entry => isActive(entry.run.status)).map(entry => entry.run.runId)
-  const pendingKey = pending.join(',')
+    .filter(entry => isActive(entry.run.status)).map(entry => entry.run)
+  const pendingKey = pending.map(run => run.runId).join(',')
   const ready = commands.length > 0 && !offline
 
   useEffect(() => {
@@ -52,9 +50,10 @@ export function useRuntime() {
       }
     }
     // Subscribe before the first read so an immediate completion cannot be lost.
-    const unsubscribe = client.subscribe?.(event => {
-      if (ids.includes(event.runId)) void refresh([event.runId])
+    const notify = watchEvents(pending, client.events, id => {
+      if (!disposed) void refresh([id])
     })
+    const unsubscribe = client.subscribe?.(event => { void notify(event) })
     void refresh(ids)
     const timer = setInterval(() => void refresh(ids), unsubscribe ? 15_000 : 1_000)
     return () => {

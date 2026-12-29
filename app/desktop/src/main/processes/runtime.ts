@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { app, utilityProcess } from 'electron'
-import { runEvent, RunEvents } from '@faber/events'
-import { responseEnvelope, type ProtocolCommand, type Response } from '@faber/protocol'
+import { RunEvents } from '@faber/runtime/events'
+import { runEvent, responseEnvelope, type ProtocolCommand, type Response } from '@faber/protocol'
 
 const unavailable = { kind: 'error', code: 'UNAVAILABLE', message: '运行进程不可用，请重新启动 Faber。' } as const
 

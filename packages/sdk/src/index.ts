@@ -1,2 +1,5 @@
 export * from './client'
 export type { AgentBridge, Entry, Suggestion } from '@faber/protocol'
+export { isActive, type RunEvent } from '@faber/protocol'
+export type { Revision } from '@faber/artifacts'
+export * from './stream'

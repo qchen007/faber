@@ -1,1 +1,1 @@
-export { skillMetadata } from '@faber/skills'
+export { skillMetadata } from '@faber/extensions'

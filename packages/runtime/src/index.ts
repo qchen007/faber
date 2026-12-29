@@ -1,2 +1,7 @@
 export { RuntimeHost } from './host'
 export type { RunStore, RecordEntry } from './ports/run-store'
+export * from './domain'
+export * from './events'
+export * from './ports/executor'
+export * from './host/dispatch'
+export type { HostRequest, HostResult } from './host/requests'

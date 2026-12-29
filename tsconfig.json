@@ -14,6 +14,15 @@
     "resolveJsonModule": true,
     "types": ["node", "vite/client"],
     "paths": {
+      "@faber/runtime/domain": ["./packages/runtime/src/domain/index.ts"],
+      "@faber/runtime/events": ["./packages/runtime/src/events/index.ts"],
+      "@faber/adapters/storage": ["./packages/adapters/storage/index.ts"],
+      "@faber/domain": ["./packages/runtime/src/domain/index.ts"],
+      "@faber/events": ["./packages/runtime/src/events/index.ts"],
+      "@faber/storage": ["./packages/adapters/storage/index.ts"],
+      "@faber/security": ["./packages/actions/src/index.ts"],
+      "@faber/skills": ["./packages/extensions/src/skills/index.ts"],
+      "@faber/plugins": ["./packages/extensions/src/plugins/index.ts"],
       "@faber/*": ["./packages/*/src/index.ts"],
       "@desktop/*": ["./app/desktop/src/*"],
       "@builtin/*": ["./builtin/*"]

@@ -1,6 +1,5 @@
 import { ipcRenderer } from 'electron'
-import { agentChannel, eventChannel, protocolCommand, response, type AgentBridge } from '@faber/protocol'
-import { runEvent } from '@faber/events'
+import { agentChannel, eventChannel, runEvent, protocolCommand, response, type AgentBridge } from '@faber/protocol'
 
 export const agent: AgentBridge = {
   subscribe(listener) {

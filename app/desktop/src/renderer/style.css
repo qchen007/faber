@@ -71,3 +71,16 @@ footer .ant-btn-text { color: #686c81; }
 article p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.8; }
 .user { background: #f1f0fc; margin: 0 0 20px auto; padding: 10px 16px; width: fit-content; max-width: 85%; border-radius: 16px; }
 .error { color: #bf3636; }
+.pages { display: grid; gap: 3px; margin-top: 20px; }
+.pages .ant-btn { justify-content: start; height: 36px; }
+.pages [aria-current] { color: #4c42bd; background: #eae9fc; font-weight: 600; }
+.feature-page { width: min(700px, 88%); margin: 24px auto; overflow: auto; }
+.feature-page p, .feature-row small, .diff small { color: #676b80; }
+.feature-row { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 18px 0; border-bottom: 1px solid #ececf3; }
+.feature-row > div { min-width: 0; overflow-wrap: anywhere; }
+.feature-row small { display: block; margin-top: 4px; font-size: 13px; }
+.revision { display: grid; gap: 14px; max-height: 62vh; overflow-y: auto; }
+.revision textarea, .diff pre { font: 13px/1.7 Consolas, monospace; }
+.diff pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0; padding: 6px 10px; border-radius: 6px; }
+.diff .removed { background: #fff0ef; color: #922b2b; }
+.diff .added { background: #e8f8ed; color: #126638; }

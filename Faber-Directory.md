@@ -1,23 +1,15 @@
 # Faber 功能与工程目录
 
-**目标设计 · TypeScript / Electron**　从 `faber/` 的直接子项开始计层，目录最深 8 层，含示例文件最深 9 层。
+**目标设计 · TypeScript / Electron**　[当前功能和限制](./README.md) · [架构评审、用户流程和分期验收](./Faber-Architecture.md)
 
-按实现职责展开，列出关键入口和代表性文件。目录对应逻辑边界，可以先作为同一工程中的子目录，按需要再拆包。本文不代表现有仓库的实现清单。
-
-已实现的运行流程、存储选项和限制见 [README](./README.md)。框架模块使用 `packages/<模块>/src/index.ts` 作为公共入口，模块间通过 `@faber/<模块>` 引用。
+本版按职责重组原有的 25 个逻辑模块。框架顶层和桌面功能目录已按本版重组，下面的详细路径同时包含后续规划。当前可运行范围见 [README](./README.md#工程结构)。从 `faber/` 的直接子项开始计层，示例目录不超过 8 层，文件路径不超过 9 层。
 
 ## 快速导航
 
-1. [桌面端与任务宿主](#desktop)
-2. [协议、客户端与执行内核](#core)
-3. [用户命令系统](#commands)
-4. [模型、上下文、记忆与知识库](#intelligence)
-5. [工具、MCP、技能、插件与钩子](#extensions)
-6. [规划、工作流、协作与调度](#planning)
-7. [持久化、安全、隔离与诊断](#infra)
-8. [内置命令与两个 Creator](#builtin)
-9. [开发者扩展工具](#developer)
-10. [测试与评测](#tests)
+- [顶层总览](#顶层总览) · [25 个原模块逐项映射](#mapping) · [从用户入口定位职责](#entry)
+- [01 桌面与接入](#desktop) · [02 任务宿主](#core) · [03 命令与意图](#commands) · [04 推理与资料](#intelligence)
+- [05 扩展与授权调用](#extensions) · [06 自动化](#planning) · [07 产物与基础设施](#infra)
+- [08 内置资源和 Creator](#builtin) · [09 开发者工具](#developer) · [10 测试与评测](#tests)
 
 ## 顶层总览
 
@@ -26,31 +18,17 @@ faber/
 ├── app/                                            # 产品应用与桌面进程
 │   └── desktop/                                    # Electron 桌面客户端
 ├── packages/                                       # 可复用的框架能力
-│   ├── domain/                                     # 任务、运行及合法状态转换
-│   ├── events/                                     # 有序运行事件与游标
-│   ├── runtime/                                    # 通用任务宿主和存储接口
-│   ├── capabilities/                               # 能力索引、来源及授权检查
-│   ├── protocol/                                   # 进程间通信契约
+│   ├── commands/                                   # 识别输入，返回意图
+│   ├── runtime/                                    # Session、Task、Run 与事件的唯一提交者
+│   ├── extensions/                                 # 能力目录、来源与扩展生命周期
+│   ├── actions/                                    # 策略、审批、调用与回执
+│   ├── artifacts/                                  # 草稿、修订、差异和保留规则
+│   ├── kernel/                                     # Agent 推理、轮次和上下文
+│   ├── sources/                                    # 可选，长期记忆与知识来源
+│   ├── automation/                                 # 可选，工作流、规划、协作和触发
+│   ├── protocol/                                   # 进程通信契约
 │   ├── sdk/                                        # 客户端 SDK
-│   ├── kernel/                                     # Agent 核心引擎
-│   ├── commands/                                   # 用户命令系统
-│   ├── models/                                     # 模型接入与路由
-│   ├── context/                                    # 每轮模型输入
-│   ├── memory/                                     # 跨轮次与跨任务记忆
-│   ├── knowledge/                                  # 外部资料与知识检索
-│   ├── tools/                                      # 工具执行框架
-│   ├── mcp/                                        # 外部服务连接
-│   ├── skills/                                     # 通用技能框架
-│   ├── plugins/                                    # 通用插件框架
-│   ├── hooks/                                      # 生命周期扩展
-│   ├── planner/                                    # 动态任务规划
-│   ├── workflow/                                   # 预定义工作流
-│   ├── multi-agent/                                # 多 Agent 协作
-│   ├── scheduler/                                  # 定时与事件触发
-│   ├── storage/                                    # 存储实现
-│   ├── security/                                   # 身份、权限与审计
-│   ├── sandbox/                                    # 隔离执行
-│   └── observability/                              # 运行诊断
+│   └── adapters/                                   # 独立的存储、模型、连接、隔离与诊断实现
 ├── builtin/                                        # 随应用发布的能力
 │   ├── commands/                                   # 内置命令声明与处理器
 │   ├── skills/                                     # 内置技能资源
@@ -72,15 +50,55 @@ faber/
     └── evaluation/                                 # 质量评测
 ```
 
-## 从用户入口定位实现
+**六个主要职责**为命令、任务宿主、扩展、授权调用、产物和推理。一次本地预览只需要用到其中一部分，也可以不加载模型。资料与自动化按需接入。协议、SDK 和具体适配器是技术支撑。分组不要求额外的进程、数据库或独立发版。
 
-| 需求 | 入口 | 主要处理位置 |
+<a id="mapping"></a>
+
+## 25 个原模块逐项映射
+
+表中路径相对 `packages/`，为便于阅读省略模块内部的 `src/`。标有多个去向的行按不同的变更原因拆开，不能在多个位置维护同一份业务事实。
+
+| 原模块 | 调整方式 | 目标归属与边界 |
+| --- | --- | --- |
+| `domain` | 内聚 | `runtime/domain` 决定任务输入、运行状态与合法转换，其他领域保留自己的值类型 |
+| `events` | 拆分 | `runtime/events` 定义运行事件与序号，`protocol/events` 只做传输校验，`sdk/stream` 管客户端游标 |
+| `runtime` | 保留 | `runtime/host` 处理请求、调度、恢复、取消和唯一提交，执行方式由接口注入 |
+| `capabilities` | 拆分 | `extensions/catalog` 记录来源和版本，`actions/policy` 判断操作是否获准 |
+| `protocol` | 保留 | `protocol` 只描述跨进程消息、版本和错误，不含斜杠语法 |
+| `sdk` | 保留 | `sdk` 控制运行和补读，面向扩展作者的类型仍在 `developer/sdk` |
+| `kernel` | 收窄 | `kernel/loop` 只负责推理。普通本地命令由 Host 选用本地处理器 |
+| `commands` | 拆分 | `commands` 负责解析和补全。来源发现归扩展，执行与历史归宿主 |
+| `models` | 拆分 | `adapters/models` 对接服务商和流格式，推理预算归内核，外发许可归授权调用 |
+| `context` | 合并 | `kernel/context` 负责本轮材料、窗口预算、压缩与保留约束 |
+| `memory` | 拆分 | 工作摘要归 `kernel/context`，用户可管理的长期记忆归 `sources/memory` |
+| `knowledge` | 延后 | `sources/knowledge` 管接入、检索、出处和失效，索引实现独立 |
+| `tools` | 拆分 | 声明归 `extensions/catalog`，校验、调用、取消和回执归 `actions`，实现由适配器或内置资源提供 |
+| `mcp` | 适配 | `adapters/mcp` 管连接、发现和数据转换，提交候选描述，不能授予访问权限 |
+| `skills` | 合并 | `extensions/skills` 管格式、资源加载与版本，显式选择优先，推理时排序候选 |
+| `plugins` | 拆分 | `extensions/plugins` 管清单和贡献，`adapters/plugin-host` 管受限进程与回收 |
+| `hooks` | 拆分 | 订阅和优先级归 `extensions/hooks`，受限调用、超时和错误处理归 `actions` |
+| `planner` | 延后 | `automation/planner` 生成和修订步骤，交给同一工作流执行器 |
+| `workflow` | 延后 | `automation/workflow` 管节点依赖、汇合和检查点，不拥有第二套运行终态 |
+| `multi-agent` | 延后 | `automation/delegation` 负责委派、子任务预算和汇总，子任务经 Host 提交 |
+| `scheduler` | 拆分 | `automation/triggers` 管触发、离线补偿与触发键，运行排队与并发归 Host |
+| `storage` | 拆分 | `adapters/storage` 实现 SQLite、文件和索引，产物语义移至新增的 `artifacts` |
+| `security` | 分清裁决与执行 | `actions` 管策略、审批、审计和脱敏，Main 负责可信交互和凭据托管 |
+| `sandbox` | 适配 | `adapters/sandbox` 施加文件、网络、进程与资源限制，无法施加必要限制时拒绝执行 |
+| `observability` | 适配 | `adapters/observability` 消费脱敏诊断数据，不替代运行事件、授权审计或业务回执 |
+
+<a id="entry"></a>
+
+## 从用户入口定位职责
+
+| 需求 | 入口 | 主要处理位置（目标） |
 |---|---|---|
-| 输入斜杠时看候选命令 | 对话输入框 | `app/desktop/src/renderer/features/chat/composer/commands/` 与 `packages/commands/src/completion/` |
+| 输入斜杠时看候选命令 | 对话输入框 | `app/desktop/src/renderer/features/tasks/composer/commands/` 与 `packages/commands/src/completion/` |
 | 创建技能 | `/skill create` | `builtin/commands/skill/create.yaml` 绑定 `builtin/skills/skill-creator/SKILL.md` |
 | 创建插件 | `/plugin create` | `builtin/plugins/plugin-creator/plugin.json` 注册包内 `commands/create.yaml`，分发到 `handlers/create.ts` |
+| 查看、修订和导出草稿 | 任务详情或成果列表 | `packages/artifacts/src/` 生成版本和差异，导出经 `packages/actions/src/` |
+| 安装或启用 | 扩展详情 | `packages/extensions/src/lifecycle/` 消费确认过的版本，按策略发布目录 |
 | 取消运行 | 取消按钮 | `packages/sdk/src/client/` 发出控制请求，由 `packages/runtime/src/host/runs/` 提交取消状态 |
-| 添加新工具实现 | 开发者 CLI | 从 `developer/templates/extensions/tool/` 起步，经 `developer/sdk/src/contributions/tool.ts` 对接工具框架 |
+| 添加新工具实现 | 开发者 CLI | 从 `developer/templates/extensions/tool/` 起步，经 `developer/sdk/src/contributions/tool.ts` 声明贡献，经统一授权调用 |
 
 **注册边界**　`/plugin create` 仅由内置元插件注册一次。应用内置的插件管理命令处理安装、列表和停用等操作。普通插件不能覆盖系统命令。
 
@@ -88,7 +106,7 @@ faber/
 
 <a id="desktop"></a>
 
-## 01　桌面端与任务宿主
+## 01　桌面进程、协议与客户端
 
 界面负责输入和显示。Main 负责可信交互和凭据。Runtime 中的 Host 统一写入任务状态和事件。
 
@@ -98,26 +116,26 @@ app/
     └── src/                                        # 进程入口与依赖组装
         ├── renderer/                               # 用户界面
         │   ├── features/                           # 按用户操作划分页面
-        │   │   ├── chat/                           # 对话
+        │   │   ├── tasks/                          # 任务
         │   │   │   ├── threads/                    # 会话列表、切换与归档
+        │   │   │   ├── list/                       # 按状态查看任务，复用同一运行详情
         │   │   │   ├── messages/                   # 文本增量、引用与工具结果
-        │   │   │   └── composer/                   # 消息编辑、附件与发送
-        │   │   │       └── commands/               # 斜杠命令交互
-        │   │   │           ├── suggest.ts          # 按输入前缀提示可见命令
-        │   │   │           └── arguments.ts        # 展示参数提示与校验错误
-        │   │   ├── workspace/                      # 工作空间
-        │   │   │   ├── files/                      # 文件选择与授权范围
-        │   │   │   └── artifacts/                  # 产物预览、比较与导出
-        │   │   ├── tasks/                          # 任务中心
+        │   │   │   ├── composer/                   # 输入、附件、工作区与文件授权范围
+        │   │   │   │   └── commands/               # 补全、参数提示和校验错误
         │   │   │   ├── timeline/                   # 步骤进度与事件回放
-        │   │   │   ├── controls/                   # 取消任务与恢复查看
+        │   │   │   ├── controls/                   # 取消、重试和恢复查看
         │   │   │   └── approvals/                  # 展示待审批项与处理结果
-        │   │   ├── library/                        # 用户可管理的扩展
-        │   │   │   ├── skills/                     # 技能列表、创建、版本与启停
-        │   │   │   └── plugins/                    # 插件安装、创建、更新与移除
+        │   │   ├── artifacts/                      # 成果，初期直接嵌入任务详情
+        │   │   │   ├── preview/                    # 预览、来源运行与使用范围
+        │   │   │   ├── revisions/                  # 编辑、比较与恢复为新修订
+        │   │   │   └── export/                     # 选择目标、确认覆盖和核对回执
+        │   │   ├── extensions/                     # 扩展
+        │   │   │   ├── skills/                     # 技能列表、版本与启停
+        │   │   │   └── plugins/                    # 插件安装、更新与移除
         │   │   └── settings/                       # 偏好设置
         │   │       ├── models/                     # 模型与服务商选择
         │   │       ├── permissions/                # 查看及撤销已授予的权限
+        │   │       ├── data/                       # 临时或持久化模式、保留期限与删除
         │   │       └── memory/                     # 查看、更正与删除记忆
         │   └── state/                              # 界面视图状态与事件游标
         │       └── use-runtime.ts                  # 恢复历史、提交任务和刷新运行结果
@@ -132,282 +150,223 @@ app/
         │   └── processes/                          # 运行进程的启动、心跳与退出处理
         └── runtime/                                # 独立运行进程
             ├── worker.ts                           # 接收主进程消息
-            ├── adapters/                           # 连接具体实现
-            │   ├── models/                         # 绑定已配置的模型服务
-            │   ├── tools/                          # 绑定获准使用的工具
-            │   └── storage/                        # 打开本地数据库并交给 Host
-            └── bootstrap/                          # 组装各模块
-                └── commands.ts                     # 注入客户端版本和来源授权策略
+            ├── gateway/                            # 协议消息与领域请求的双向转换
+            └── bootstrap/                          # 仅在此选择并注入具体实现
+                ├── commands.ts                     # 绑定可信实现、内置来源与客户端版本
+                ├── execution.ts                    # 本地执行、可选推理和受控调用
+                └── storage.ts                      # 打开本地数据库并交给唯一写入者
 ```
-
-通用宿主可以在没有 Electron 的环境中启动。桌面进程负责组装具体存储和命令实现，宿主通过接口接收它们。
-
-```text
-packages/
-├── domain/
-│   └── src/
-│       ├── tasks/
-│       │   └── task.ts                             # 会话归属与不可变的任务输入
-│       ├── runs/
-│       │   └── run.ts                              # 状态机和运行序号
-│       └── errors.ts                               # 可向用户展示的异常
-├── events/
-│   └── src/
-│       └── index.ts                                # 按运行标识与序号读取状态事件
-├── runtime/
-│   └── src/
-│       ├── host/
-│       │   ├── index.ts                            # 请求去重、任务创建、重试和查询
-│       │   ├── runs/
-│       │   │   └── run-manager.ts                  # 调度、超时、取消与终态提交
-│       │   └── recovery/
-│       │       └── index.ts                        # 标记未完成的历史运行
-│       └── ports/
-│           └── run-store.ts                        # 运行存储接口
-└── capabilities/
-    └── src/
-        └── registry/
-            └── index.ts                            # 按来源和所需权限判断可用性
-```
-
-<a id="core"></a>
-
-## 02　协议、客户端与执行内核
-
-客户端通过协议控制运行。内核通过端口调用模型和工具，具体实现由桌面运行时注入。
 
 ```text
 packages/
 ├── protocol/                                       # 进程间通信契约
 │   └── src/                                        # 共享类型与校验
 │       ├── commands/                               # 传输层控制指令
-│       │   └── protocol-command.ts                 # describe、history、start、retry、read、cancel、events
+│       │   └── protocol-command.ts                 # describe、history、start、retry、read、cancel、events、revisions、revise
 │       ├── events/                                 # 事件体、帧顺序与结束状态
 │       └── transport/                              # 请求信封、应答、版本与错误码
-├── sdk/                                            # 客户端 SDK
-│   └── src/                                        # 供桌面端调用的接口
-│       ├── client/                                 # 新建、读取与取消任务
-│       └── stream/                                 # 异步事件流、游标、去重与缺帧检测
-└── kernel/                                         # Agent 核心引擎
-    └── src/                                        # 决策与执行
-        ├── loop/                                   # 单次任务的循环
-        │   ├── turns/                              # 每轮推理与工具结果回填
-        │   │   └── run-turn.ts                     # 处理模型输出并决定下一步
-        │   ├── limits/                             # 轮次、时长与取消信号
-        │   └── finish/                             # 终止条件与资源清理
-        ├── ports/                                  # 由宿主注入的模型、工具与事件接口
-        └── lifecycle/                              # 任务、轮次、工具调用的生命周期
+└── sdk/                                            # 客户端 SDK
+    └── src/                                        # 供桌面端调用的接口
+        ├── client/                                 # 新建、读取与取消任务
+        └── stream/                                 # 异步事件流、游标、去重与缺帧检测
 ```
+
+### 依赖方向
+
+- Renderer 使用客户端 SDK。SDK 依赖协议，Preload 和 Main 限制来源与方法。运行进程的 `gateway` 将传输消息转成 Host 请求，领域对象不依赖 Electron 或 IPC。
+- Host 组合命令、扩展、授权调用和产物的公开接口。它定义宿主所需的执行、持久化和进度接口，以注入的方式使用具体执行器。内核和自动化不导入 Host，通过受限接口反馈进度或提交子任务。
+- 命令只接收描述，授权模块只接收可信绑定的操作与上下文，产物只管理内容和引用，扩展只管理目录与版本。跨模块流程由 Host 组织，任何模块都不能利用界面传来的能力名自行扩大权限。
+- 具体适配器实现使用方定义的接口。桌面启动代码负责组装。框架不反向导入 `app/`、`builtin/` 或 `developer/`。适配器之间不通过一个全局注册对象互相查找。
+
+<a id="core"></a>
+
+## 02　任务宿主
+
+通用宿主可在没有 Electron 的环境中启动。任务表达用户交付的目标，运行表达一次尝试，步骤表达尝试内的进度。Host 建立一次运行后，本地命令、推理循环和工作流均在给定的运行上下文中工作。
+
+```text
+packages/runtime/src/
+├── domain/
+│   ├── sessions/                                   # 会话归属、范围和归档
+│   ├── tasks/                                      # 输入、来源、父子关系与重试归属
+│   ├── runs/                                       # 运行标识、序号与合法状态转换
+│   └── errors.ts                                   # 可映射为用户提示的错误
+├── host/
+│   ├── requests/                                   # 请求标识、参数摘要与幂等结果
+│   ├── dispatch/                                   # 区分查询、控制与执行，选择执行器
+│   ├── runs/                                       # 排队、并发、时限、取消与终态提交
+│   └── recovery/                                   # 标记中断、查找未核对调用
+├── events/                                         # 按 runId 分配序号，提交后通知
+├── queries/                                        # 历史、详情、命令历史与待处理事项
+└── ports/
+    ├── executor.ts                                 # 执行输入、剩余预算、取消、进度与结果
+    ├── unit-of-work.ts                             # 事务内更新状态、事件和业务引用
+    └── run-store.ts                                # 读取任务、运行与游标后的事件
+```
+
+写入时区分两类事务。接受新任务时保存去重关系、任务、排队运行和初始事件。执行期间每次提交转换时一起保存状态与相应事件。模型、工具和用户审批都在事务之外等待。历史和任务列表从同一记录查询。
 
 <a id="commands"></a>
 
-## 03　用户命令系统
-
-将输入解析成命令与参数，按来源和权限匹配动作。命令可以立即返回，也可以发起一次 Agent 任务。
+## 03　命令与意图
 
 ```text
-packages/
-└── commands/                                       # 用户命令系统
-    └── src/                                        # 命令解析与执行
-        ├── spec/                                   # 命令定义
-        │   ├── command-spec.ts                     # 名称、别名、参数、来源与动作
-        │   └── action.ts                           # 支持 Handler、Skill、Tool、Agent、Workflow
-        ├── discovery/                              # 按来源读取命令
-        │   ├── builtin/                            # 加载随应用发布的声明
-        │   └── plugins/                            # 读取已启用插件声明的命令
-        ├── registry/                               # 注册表
-        │   ├── index.ts                            # 建立命令、别名与来源索引
-        │   └── conflicts.ts                        # 拒绝覆盖保留命令与同名冲突
-        ├── parser/                                 # 输入解析
-        │   ├── tokenize.ts                         # 解析引号、空格与选项
-        │   └── resolve.ts                          # 匹配最长命令路径及子命令
-        ├── validation/                             # 校验参数和当前会话条件
-        ├── dispatch/                               # 统一分发
-        │   ├── dispatcher.ts                       # 检查可用范围与权限后选择动作
-        │   └── actions/                            # 动作适配
-        │       ├── handler.ts                      # 调用已注册处理器
-        │       ├── skill.ts                        # 指定技能版本并启动 Agent 任务
-        │       ├── tool.ts                         # 经授权的工具执行器调用
-        │       ├── agent.ts                        # 选择已有 Agent 定义
-        │       └── workflow.ts                     # 启动已注册工作流
-        ├── completion/                             # 生成当前可用的补全候选
-        ├── history/                                # 脱敏记录与历史查询
-        └── result/                                 # 返回即时结果或运行标识
+packages/commands/src/
+├── spec/                                           # 名称、别名、参数、来源标识与动作描述
+├── parser/
+│   ├── tokenize.ts                                 # 解析引号、空格与选项
+│   └── resolve.ts                                  # 在给定描述中匹配最长路径及子命令
+├── validation/                                     # 参数格式、必填项、会话前提与纠错
+├── completion/                                     # 在可见描述上按前缀生成候选
+└── intent/                                         # 返回查询、控制或执行意图与规范化参数
 ```
+
+`describe`、`/help` 和补全读取同一份经过策略筛选的目录。提交时由 Host 重新解析并核对来源，不执行客户端提供的处理器。原有 Handler、Skill、Tool、Agent、Workflow 代表不同目标。声明指定目标，宿主选择执行方式，必要时通过授权模块调用。
 
 <a id="intelligence"></a>
 
-## 04　模型、上下文、记忆与知识库
+## 04　推理与资料
 
-上下文决定这一轮模型能看到的材料。记忆保存获准复用的信息。知识检索保留可核对的原始出处。
+本地处理器不依赖模型。推理执行器接收显式技能或在获准候选中选择技能，组装本轮输入，通过受控接口请求模型和工具。轮次上限、可用预算和取消信号受 Host 的运行约束。
 
 ```text
 packages/
-├── models/                                         # 模型接入与路由
-│   └── src/                                        # 模型服务
-│       ├── gateway/                                # 选择模型、限流与失败处理
-│       ├── providers/                              # 服务商适配
-│       │   ├── local/                              # 本机推理服务
-│       │   └── remote/                             # 云端服务
-│       ├── streaming/                              # 文本增量与工具参数分片聚合
-│       └── usage/                                  # Token 用量与费用汇总
-├── context/                                        # 每轮模型输入
-│   └── src/                                        # 上下文构建
-│       ├── assembly/                               # 汇集任务、技能、消息和工具结果
-│       ├── budget/                                 # 分配输入窗口并预留输出
-│       └── compaction/                             # 压缩历史与冗长结果
-│           ├── summaries/                          # 生成可追溯的阶段摘要
-│           └── retention/                          # 保留约束、待办与未完成调用
-├── memory/                                         # 跨轮次与跨任务记忆
-│   └── src/                                        # 记忆管理
-│       ├── working/                                # 当前任务的工作摘要
-│       └── long-term/                              # 长期记忆
-│           ├── write/                              # 提取、标注来源、合并与纠错
-│           ├── recall/                             # 按范围过滤、检索与排序
-│           └── forget/                             # 处理过期、删除与索引失效
-└── knowledge/                                      # 外部资料与知识检索
-    └── src/                                        # 检索增强生成
-        ├── ingest/                                 # 文档接入
-        │   ├── loaders/                            # 文件解析与元数据提取
-        │   ├── chunking/                           # 按标题、段落和页码切分
-        │   └── indexing/                           # 全文或向量索引
-        └── retrieval/                              # 知识召回
-            ├── search/                             # 按访问范围检索
-            ├── rerank/                             # 候选去重与重排
-            └── citations/                          # 关联原文片段与出处
+├── kernel/src/
+│   ├── context/
+│   │   ├── assembly/                               # 任务、技能、消息、工具结果与引用
+│   │   ├── budget/                                 # 预留输出窗口、分配输入与步骤预算
+│   │   └── compaction/                             # 工作摘要、来源、待办与未完成调用
+│   ├── selection/                                  # 显式技能优先，排序自然语言候选
+│   ├── loop/
+│   │   ├── turns/                                  # 处理模型输出，回填工具结果
+│   │   ├── limits/                                 # 核对剩余轮次、时间与取消信号
+│   │   └── finish/                                 # 返回结论和用量，释放本轮资源
+│   └── ports/                                      # 受控模型、工具、资料与进度接口
+└── sources/src/                                    # 可选，分别维护两个数据生命周期
+    ├── memory/
+    │   ├── write/                                  # 经允许提取，标注来源、合并与纠错
+    │   ├── recall/                                 # 范围过滤、检索与排序
+    │   └── forget/                                 # 过期、删除与索引失效
+    └── knowledge/
+        ├── ingest/                                 # 加载、分块、元数据与索引更新
+        ├── retrieval/                              # 访问检查、去重与重排
+        └── citations/                              # 原文位置、来源版本与撤权处理
 ```
+
+一次查询可组合记忆与知识两种来源。前者允许用户纠正和遗忘，后者以原始材料及其授权为准。撤权后先拒绝读取，再异步清理索引。共享检索接口不要求共享写入、删除或保留规则。
 
 <a id="extensions"></a>
 
-## 05　工具、MCP、技能、插件与钩子
+## 05　扩展目录与授权调用
 
-公共框架负责校验、加载和受控执行。两个 Creator 的说明、模板和私有实现随各自资源包交付。
+`extensions` 回答“有哪些已启用的能力、具体来自哪一版”，`actions` 回答“这个主体此刻能否对这些资源做这件事，以及实际做了什么”。请求的权限只是一份声明。已安装、可见、可调用是三个不同状态。
 
 ```text
 packages/
-├── tools/                                          # 工具执行框架
-│   └── src/                                        # 工具生命周期
-│       ├── registry/                               # 工具名称、版本与输入输出定义
-│       ├── validation/                             # 校验参数、结果与资源边界
-│       └── execution/                              # 受控执行
-│           ├── invoke.ts                           # 检查授权、执行并返回结果
-│           ├── receipts.ts                         # 记录回执并核对不确定结果
-│           └── cancellation.ts                     # 超时、取消与清理
-├── mcp/                                            # 外部服务连接
-│   └── src/                                        # MCP 客户端
-│       ├── servers/                                # 服务配置、端点与凭据引用
-│       ├── sessions/                               # 建连、能力发现与重连
-│       ├── transports/                             # 本地进程与远端通信适配
-│       └── adapters/                               # 将外部能力映射为内部接口
-│           ├── tools/                              # 规范化工具名与参数
-│           ├── resources/                          # 读取获准的资源
-│           └── results/                            # 过滤、截断与脱敏
-├── skills/                                         # 通用技能框架
-│   └── src/                                        # 发现与加载技能
-│       ├── discovery/                              # 定位技能与版本
-│       │   ├── sources/                            # 内置、用户与受信工作空间
-│       │   └── metadata/                           # 解析 SKILL.md 的名称与描述
-│       ├── matching/                               # 选择技能
-│       │   ├── explicit.ts                         # 处理用户点名或命令指定的技能
-│       │   └── ranking.ts                          # 对自然语言请求的候选技能排序
-│       ├── loading/                                # 按需装入指令与参考资料
-│       ├── validation/                             # 文件布局、资源引用与声明校验
-│       └── versions/                               # 安装、启停、版本切换与回滚
-├── plugins/                                        # 通用插件框架
-│   └── src/                                        # 安装和运行插件
-│       ├── manifest/                               # 校验清单、版本和能力声明
-│       ├── lifecycle/                              # 生命周期
-│       │   ├── install/                            # 检查来源、预览权限与安装
-│       │   ├── activate/                           # 按需启动与依赖绑定
-│       │   ├── upgrade/                            # 版本迁移与回滚
-│       │   └── remove/                             # 禁用、注销贡献项与清理
-│       ├── contributions/                          # 接入各类扩展点
-│       │   ├── commands.ts                         # 将插件命令提交给统一注册表
-│       │   ├── resources.ts                        # 登记技能、Agent 和工作流
-│       │   └── executables.ts                      # 登记工具与受限 Hook
-│       └── host/                                   # 插件通信、故障隔离与资源回收
-└── hooks/                                          # 生命周期扩展
-    └── src/                                        # 注册与触发
-        ├── registry/                               # 按事件和优先级登记
-        ├── stages/                                 # 推理前、工具前后与运行结束
-        └── policies/                               # 超时、错误处理与观察者隔离
+├── extensions/src/
+│   ├── catalog/
+│   │   ├── contributions/                          # 命令、工具、技能、Agent、工作流与 Hook 描述
+│   │   ├── conflicts/                              # 保留命令、来源、版本、同名与别名冲突
+│   │   └── snapshots/                              # 完整目录版本及可重建的分类索引
+│   ├── skills/
+│   │   ├── discovery/                              # 内置、用户和受信工作区资源
+│   │   ├── validation/                             # 元数据、目录布局与资源引用
+│   │   └── loading/                                # 按已解析版本装入获准材料
+│   ├── plugins/
+│   │   ├── manifest/                               # 版本兼容、权限声明、依赖与打包范围
+│   │   └── contributions/                          # 把清单映射为候选描述，不重复注册
+│   ├── hooks/                                      # 生命周期订阅、阶段和优先级
+│   └── lifecycle/                                  # 安装、启停、更新、回滚和移除
+└── actions/src/
+    ├── policy/                                     # 主体、来源、操作、资源范围、拒绝和撤销
+    ├── approvals/                                  # 参数与目标摘要、有效期、一次性决定
+    ├── validation/                                 # 约束实际输入、输出与资源边界
+    ├── execution/                                  # 受控分发、超时、取消和清理
+    ├── receipts/                                   # 持久化意图、核对外部结果与去重
+    ├── redaction/                                  # 外发材料、界面数据和诊断脱敏
+    ├── audit/                                      # 决定、原因、对象与结果关联
+    └── ports/                                      # 可信审批、凭据引用、执行环境和回执接口
 ```
+
+目录更新先完整校验候选版本与冲突，再切换活动版本。命令、工具和技能按同一个版本取视图。停用后撤销新调用资格。受限 Hook 可以观察允许的生命周期事件，不能写入运行状态、覆盖拒绝决定或绕过授权直接执行。
+
+授权模块只处理跨信任边界的操作。模型输入如何构造归内核，文件如何生成归具体工具，安装版本如何切换归扩展模块。新增一种工具无需修改授权模块的业务分支。
 
 <a id="planning"></a>
 
-## 06　规划、工作流、协作与调度
+## 06　自动化（按需接入）
 
-规划器为当前目标拆分步骤。预定义工作流按已有节点运行。定时触发和多 Agent 委派都复用任务宿主。
+工作流定义可复用的步骤。规划器生成同一种步骤结构，委派使用子任务，定时器只产生提交请求。四者可以分别交付。
 
 ```text
-packages/
-├── planner/                                        # 动态任务规划
-│   └── src/                                        # 从目标生成步骤
-│       ├── decompose/                              # 分解目标与定义验收条件
-│       ├── graph/                                  # 核验依赖、环路与可用工具
-│       └── replan/                                 # 根据验证结果修订未完成步骤
-├── workflow/                                       # 预定义工作流
-│   └── src/                                        # 流程执行
-│       ├── definition/                             # 节点、边、分支与变量
-│       ├── engine/                                 # 依赖调度、条件路由与汇合
-│       └── checkpoints/                            # 保存步骤状态与恢复位置
-├── multi-agent/                                    # 多 Agent 协作
-│   └── src/                                        # 协作控制
-│       ├── supervisor/                             # 拆分职责与委派子任务
-│       ├── workers/                                # 独立上下文和工具范围
-│       └── aggregation/                            # 汇总子任务结果与冲突
-└── scheduler/                                      # 定时与事件触发
-    └── src/                                        # 调度管理
-        ├── triggers/                               # 时间、周期、时区与事件条件
-        ├── queue/                                  # 并发限制、排队与取消
-        └── recovery/                               # 触发去重和离线补偿
+packages/automation/src/
+├── workflow/
+│   ├── definition/                                 # 节点、边、分支、变量和验收条件
+│   ├── engine/                                     # 依赖检查、条件路由与汇合
+│   └── checkpoints/                                # 节点进度、输入版本和关联调用
+├── planner/
+│   ├── decompose/                                  # 分解目标和验收条件
+│   ├── graph/                                      # 复用工作流定义检查环路与可用能力
+│   └── replan/                                     # 只修订未完成的步骤
+├── delegation/
+│   ├── supervisor/                                 # 分配职责和子任务预算
+│   ├── workers/                                    # 独立上下文，权限不超过父任务
+│   └── aggregation/                                # 汇总结果、冲突与未完成项
+└── triggers/
+    ├── rules/                                      # 触发时间、周期、时区与事件条件
+    └── recovery/                                   # 触发键、去重与离线补偿
 ```
+
+窗口刷新只读已有运行。用户重试新建一次尝试。检查点续跑还要核对定义版本、未完成操作和当前授权。只有可恢复节点才能从检查点继续。现阶段仍按 [README](./README.md#会话与存储) 的中断处理方式执行。
 
 <a id="infra"></a>
 
-## 07　持久化、安全、隔离与诊断
+## 07　产物与基础设施
 
-存储模块提供访问接口。Host 组织事务，保存结果和事件。策略检查覆盖命令和自然语言两条路径。
+产物是用户能继续处理的结果，例如一版技能草稿。可以从库里删除历史或更换本地存储，产物仍需要明确出处、版本、范围和保留策略。文件读写不能代替这些规则。
 
 ```text
 packages/
-├── storage/                                        # 存储实现
-│   └── src/                                        # 持久化适配
-│       ├── sqlite/                                 # 本地数据库
-│       │   ├── migrations/                         # 初始化表结构与版本迁移
-│       │   └── repositories/                       # 数据访问
-│       │       ├── runs.ts                         # 任务及请求去重键
-│       │       ├── events.ts                       # 按任务和序号读写事件
-│       │       └── tool-calls.ts                   # 调用意图和执行回执
-│       ├── artifacts/                              # 产物文件、引用与保留期限
-│       └── indexes/                                # 全文及可选向量索引适配
-├── security/                                       # 身份、权限与审计
-│   └── src/                                        # 公共策略
-│       ├── policy/                                 # 资源授权范围与拒绝规则
-│       ├── approvals/                              # 审批目标、参数摘要、有效期和单次使用
-│       ├── redaction/                              # 日志和模型输入中的敏感字段处理
-│       └── audit/                                  # 记录授权决定与操作结果
-├── sandbox/                                        # 隔离执行
-│   └── src/                                        # 受限执行环境
-│       ├── runners/                                # 启动、监测和终止隔离任务
-│       └── restrictions/                           # 文件、网络、进程与资源限制
-└── observability/                                  # 运行诊断
-    └── src/                                        # 可观测性
-        ├── tracing/                                # 关联任务、轮次和工具调用
-        ├── metrics/                                # 首字延迟、成功率与成本
-        └── logging/                                # 结构化诊断记录
+├── artifacts/src/
+│   ├── drafts/                                     # 草稿身份、工作区、创建者与来源运行
+│   ├── revisions/                                  # 不可变内容、摘要、父修订与差异
+│   ├── review/                                     # 校验结果、核对版本和提交用途
+│   ├── retention/                                  # 删除、过期、保留与引用检查
+│   └── ports/                                      # 读写内容与引用的接口，不直接导出到用户目录
+└── adapters/                                       # 每项只实现相应接口，独立装配
+    ├── storage/
+    │   ├── sqlite/
+    │   │   ├── migrations/                         # 结构版本、兼容读取和迁移
+    │   │   └── repositories/                       # 请求、运行、事件、修订、审批与调用记录
+    │   ├── blobs/                                  # 暂存、内容校验与未引用文件回收
+    │   └── indexes/                                # 全文及可选向量索引
+    ├── models/
+    │   ├── gateway/                                # 已配置服务路由、限流与故障处理
+    │   ├── providers/                              # 本地与远端服务
+    │   ├── streaming/                              # 文本增量与工具参数分片聚合
+    │   └── usage/                                  # 标准化用量和费用
+    ├── mcp/
+    │   ├── servers/                                # 服务端点与凭据引用
+    │   ├── sessions/                               # 建连、发现与重连
+    │   ├── transports/                             # 本地进程与远端通信
+    │   └── adapters/                               # 工具与资源映射、结果过滤和截断
+    ├── plugin-host/                                # 受限插件的进程通信、故障隔离与回收
+    ├── sandbox/                                    # 资源限制、监控和强制终止受限任务
+    └── observability/                              # 追踪、首字延迟、成功率与脱敏日志
 ```
+
+`adapters/` 按技术实现分组，各适配器通过自身公开入口注入。Host 不依赖一个包含所有适配器的总包。内置工具负责具体操作，`actions` 校验权限，`artifacts` 管理应用内成果，`storage` 保存内容。诊断发生故障不能改变已提交的业务结果。
 
 <a id="builtin"></a>
 
 ## 08　内置命令与两个 Creator
 
-用户可通过自然语言或斜杠命令发起创建。生成的候选内容先保留在草稿区，经检查和确认后，再由通用管理流程安装或启用。
+当前由斜杠命令生成可修订的预览。后续自然语言入口复用相同创建流程。两种 Creator 只生成候选内容，使用各自格式校验器，共用产物修订、确认与受控安装流程。文件名示例沿用原设计。
 
 ```text
 builtin/
 ├── commands/                                       # 内置命令声明与处理器
-│   ├── index.ts                                    # 绑定可信实现、声明与能力来源
+│   ├── index.ts                                    # 提供内置声明和可信处理器，由启动入口绑定
 │   ├── system/                                     # 帮助和版本信息
 │   │   ├── help.ts                                 # /help 读取当前可见命令
 │   │   └── version.ts                              # /version 显示客户端版本
@@ -422,11 +381,14 @@ builtin/
 │   ├── skill/                                      # 技能管理
 │   │   ├── create.yaml                             # /skill create 绑定 builtin.skill-creator
 │   │   ├── list.ts                                 # /skill list 列出已启用版本
+│   │   ├── install.ts                              # /skill install 安装已确认的技能版本
 │   │   ├── enable.ts                               # /skill enable 启用已安装技能
-│   │   └── disable.ts                              # /skill disable 停用技能
+│   │   ├── disable.ts                              # /skill disable 停用技能
+│   │   └── remove.ts                               # /skill remove 卸载指定技能
 │   └── plugin/                                     # 插件管理
 │       ├── list.ts                                 # /plugin list 查看插件
 │       ├── install.ts                              # /plugin install 调用统一安装流程
+│       ├── enable.ts                               # /plugin enable 启用已安装插件
 │       ├── disable.ts                              # /plugin disable 停用指定插件
 │       └── remove.ts                               # /plugin remove 卸载指定插件
 ├── skills/                                         # 内置技能资源
@@ -465,7 +427,7 @@ builtin/
 │   │   │       ├── plugin.json.tpl                 # 声明打包的技能
 │   │   │       └── skills/                         # 内嵌技能资源
 │   │   │           └── SKILL.md.tpl                # 技能内容模板
-│   │   ├── tools/                                  # 由元插件内部使用的受控操作
+│   │   ├── tools/                                  # 由经统一授权调用的元插件私有操作
 │   │   │   ├── scaffold.ts                         # 在草稿区生成候选目录
 │   │   │   ├── validate.ts                         # 检查清单、依赖和权限差异
 │   │   │   └── package.ts                          # 打包获准收录的文件
@@ -536,7 +498,7 @@ developer/
 
 ## 10　测试与评测
 
-扩展自带的测试覆盖自身逻辑。仓库级测试关注协议、跨进程行为、权限与完整用户路径。
+以下为目标覆盖范围。扩展自测验证自身逻辑，仓库级测试关注跨模块约束和完整用户路径。
 
 ```text
 tests/
@@ -547,19 +509,25 @@ tests/
 │   ├── protocol/                                   # 版本、事件序号与错误格式
 │   └── extensions/                                 # 插件清单与 SDK 兼容性
 ├── integration/                                    # 跨组件集成
-│   ├── commands/                                   # 命令发现、注册与分发
+│   ├── commands/                                   # 命令来源、意图分流与执行一致性
 │   │   ├── skill-create.test.ts                    # 指定内置元技能并启动一次运行
 │   │   ├── plugin-create.test.ts                   # 元插件启停时正确注册和注销子命令
 │   │   └── visibility.test.ts                      # 开发者 CLI 命令不进入用户补全
 │   ├── runtime/                                    # 任务恢复
 │   │   ├── replay.test.ts                          # 界面重载只续读事件
-│   │   └── approvals.test.ts                       # 审批过期与取消竞争
+│   │   └── idempotency.test.ts                     # 重发、同键异参、重试与恢复
+│   ├── actions/
+│   │   ├── approvals.test.ts                       # 审批过期、撤权与取消竞争
+│   │   └── receipts.test.ts                        # 调用结果未知、核对与迟到回执
+│   ├── artifacts/                                  # 修订一致性、导出目标、删除与保留
 │   └── extensions/                                 # 更新失败回滚与同名冲突
 ├── e2e/                                            # 桌面端完整用户流程
+│   ├── weekly-report/                              # 选定资料、外发决定、来源核对、修订和导出
 │   ├── creators/                                   # 从输入到预览、确认和启用
 │   │   ├── skill.test.ts                           # 自然语言和命令入口一致
 │   │   └── plugin.test.ts                          # 拒绝安装时只保留草稿
-│   └── sessions/                                   # 切换会话、重载与取消
+│   ├── sessions/                                   # 切换会话、重载与取消
+│   └── storage/                                    # 临时退出、持久化中断与旧库兼容
 └── evaluation/                                     # 质量评测
     ├── datasets/                                   # 技能触发、工具选择与结果样本
     ├── runners/                                    # 模拟模型、授权与工具返回

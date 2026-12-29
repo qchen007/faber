@@ -13,3 +13,13 @@ test('请求去除首尾空白，拒绝未知字段、空输入和无效标识',
   }
   expect(response.safeParse({ kind: 'entry', entry: null }).success).toBe(false)
 })
+
+test('草稿操作校验版本标识、非空内容与允许的字段', () => {
+  const edit = { type: 'revise', artifactId: crypto.randomUUID(), baseRevisionId: crypto.randomUUID(), content: '  原文\n' }
+  expect(protocolCommand.parse(edit)).toEqual(edit)
+  for (const invalid of [
+    { ...edit, baseRevisionId: undefined }, { ...edit, content: '  ' },
+    { ...edit, content: 'x'.repeat(64001) }, { ...edit, runId: crypto.randomUUID() },
+    { ...edit, install: true }, { type: 'revisions', artifactId: '' },
+  ]) expect(protocolCommand.safeParse(invalid).success).toBe(false)
+})

@@ -1,7 +1,14 @@
 import { expect, test } from 'vitest'
-import { createRegistry } from '@faber/commands'
-import { resolveCommand } from '@faber/commands'
+import { CommandCatalog } from '@faber/extensions'
+import { resolveCommand, type CommandSpec } from '@faber/commands'
 import { help } from '@builtin/commands/system/help'
+
+function createRegistry(specs: CommandSpec[]) {
+  return new CommandCatalog(specs.map((declaration, index) => ({
+    declaration: { ...declaration, action: { ...declaration.action, target: 'cmd-' + index } },
+    source: 'system', version: '1', permissions: [], execute: () => '',
+  }))).specs
+}
 
 test('保留命令不能被覆盖', () => {
   expect(() => createRegistry([help, help])).toThrow('命令已注册')

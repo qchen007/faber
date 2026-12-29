@@ -1,4 +1,1 @@
-export interface MemoryProvider {
-  recall(query: string): Promise<string[]>
-  write(content: string): Promise<void>
-}
+export type { MemoryProvider } from '@faber/sources'

@@ -1,7 +1,7 @@
 import { createRoot } from 'react-dom/client'
 import { ConfigProvider } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
-import type { AgentBridge } from '@faber/protocol'
+import type { AgentBridge } from '@faber/sdk'
 import { App } from './App'
 import './style.css'
 

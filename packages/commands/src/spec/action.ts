@@ -6,3 +6,7 @@ export const action = z.strictObject({
 })
 
 export type Action = z.infer<typeof action>
+
+export function capabilityId({ type, target }: Action) {
+  return type + ':' + target
+}

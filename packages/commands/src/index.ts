@@ -1,5 +1,5 @@
-export * from './registry'
 export * from './spec/command-spec'
+export * from './spec/action'
 export * from './parser/resolve'
-export * from './dispatch/dispatcher'
+export * from './intent'
 export * from './completion'

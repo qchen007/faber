@@ -1,12 +1,12 @@
-import { isActive, type Task } from '@faber/domain'
-import { RunEvents } from '@faber/events'
-import type { Ports } from '@faber/kernel'
-import type { ProtocolCommand, Response } from '@faber/protocol'
+import { isActive, type Task } from '../domain'
+import { RunEvents } from '../events'
+import { revise } from '@faber/artifacts'
+import type { Executor } from '../ports/executor'
+import { sameSubmission, type HostRequest, type HostResult, type Submission } from './requests'
 import type { RunStore } from '../ports/run-store'
 import { RunManager } from './runs/run-manager'
 import { markInterrupted } from './recovery'
 
-type Submission = Extract<ProtocolCommand, { type: 'start' | 'retry' }>
 const missing = { kind: 'error', code: 'NOT_FOUND', message: '找不到对应的任务或运行。' } as const
 
 export class RuntimeHost {
@@ -16,22 +16,39 @@ export class RuntimeHost {
 
   constructor(
     private readonly store: RunStore,
-    private readonly ports: Ports,
+    private readonly executor: Executor,
     timeoutMs = 120_000,
   ) {
     markInterrupted(store)
-    this.manager = new RunManager(store, ports, timeoutMs, this.events)
+    this.manager = new RunManager(store, executor, timeoutMs, this.events)
   }
 
-  request(command: ProtocolCommand): Response {
+  request(command: HostRequest): HostResult {
     switch (command.type) {
       case 'describe':
-        return { kind: 'description', commands: [...this.ports.commands.suggestions], persistent: this.store.persistent }
+        return { kind: 'description', commands: [...this.executor.suggestions], persistent: this.store.persistent }
       case 'history':
         return { kind: 'history', entries: this.store.history() }
       case 'start':
       case 'retry':
         return this.submit(command)
+      case 'revisions':
+      case 'revise': {
+        const revisions = this.store.revisions(command.artifactId)
+        const base = revisions.at(-1)
+        if (!base) return { kind: 'error', code: 'NOT_FOUND', message: '找不到对应的草稿。' }
+        if (command.type === 'revise') {
+          if (command.baseRevisionId !== base.revisionId) {
+            return { kind: 'error', code: 'CONFLICT', message: '草稿已更新，请重新打开后再编辑。' }
+          }
+          if (command.content !== base.content) {
+            const next = revise(base, command.content)
+            this.store.appendRevision(next)
+            revisions.push(next)
+          }
+        }
+        return { kind: 'revisions', revisions }
+      }
       case 'read':
       case 'events':
       case 'cancel': {
@@ -48,14 +65,10 @@ export class RuntimeHost {
     }
   }
 
-  private submit(command: Submission): Response {
+  private submit(command: Submission): HostResult {
     const previous = this.store.byRequest(command.requestId)
     if (previous) {
-      const { task } = previous.entry
-      const same = command.type === 'start'
-        ? task.input === command.input && task.sessionId === command.sessionId
-        : task.taskId === command.taskId
-      if (previous.operation !== command.type || !same) {
+      if (!sameSubmission(previous, command)) {
         return { kind: 'error', code: 'CONFLICT', message: '同一请求标识不能用于不同操作。' }
       }
       return { kind: 'entry', entry: previous.entry }

@@ -1,6 +1,6 @@
 # Faber
 
-Faber 是一个基于 Electron、Vite、TypeScript、React、Ant Design 和 Zod 的桌面 Agent 项目。当前版本提供本地命令、临时会话和扩展草稿预览。
+Faber 是一个基于 Electron、Vite、TypeScript、React、Ant Design 和 Zod 的桌面 Agent 项目。当前版本提供本地命令、会话历史和可修订的技能及插件草稿。
 
 ## 本地开发
 
@@ -38,7 +38,13 @@ node node_modules/electron/install.js
 | `/skill create 周报助手` | 根据内置元技能模板预览 SKILL.md |
 | `/plugin create 周报助手` | 由内置元插件生成不申请权限的 plugin.json 草稿 |
 
-当前没有配置大模型。普通文本会提示使用本地命令。两个 Creator 只生成预览，不安装或启用扩展。
+当前没有配置大模型。普通文本会提示使用本地命令。两个 Creator 生成草稿，不安装或启用扩展。
+
+### 查看与修订
+
+- 在「任务」中打开生成结果，或从「扩展」选择内置的创建工具。生成后用「查看与修订草稿」打开编辑器。
+- 「成果」汇集当前加载的运行记录中的草稿。可以查看版本、比较变更、保存新版本，或把历史内容恢复为新版本。修订不会重跑任务或替换初次输出。允许保存未完成的文本，保存不会执行内容或验证安装兼容性。
+- 「设置」显示启动时的数据保留模式，可切换当前窗口按 Enter 发送的行为。
 
 ## 会话与存储
 
@@ -49,11 +55,21 @@ $env:FABER_PERSIST_HISTORY = '1'
 npm run dev
 ```
 
-启用后，Electron 用户数据目录下的 `history.sqlite` 会以明文保存输入、输出（包括草稿）、状态和事件。最近 100 次是界面查询窗口，数据库没有自动清理策略。设置为 `0` 并重新启动可回到临时模式，已有数据库会保留。持久化模式下，启动时将未结束的运行标记为中断，用户核对后可手动重试。
+启用后，Electron 用户数据目录下的 `history.sqlite` 会以明文保存输入、输出、状态、事件和全部草稿修订。旧库首次打开时会新增修订表，已有运行保留原文，不会自动转换为可编辑草稿。最近 100 次是界面查询窗口，数据库没有自动清理策略。设置为 `0` 并重新启动可回到临时模式，已有数据库会保留。持久化模式下，启动时将未结束的运行标记为中断，用户核对后可手动重试。
 
 ## 工程结构
 
-目录设计见 [Faber-Directory.md](./Faber-Directory.md)。五个目录共用 npm 依赖和 TypeScript 配置，框架按职责分为 25 个逻辑模块。跨模块引用使用 `@faber/<模块名>`，由各自的 `src/index.ts` 导出公共接口。
+五个顶层目录共用 npm 依赖和 TypeScript 配置。[架构评审](./Faber-Architecture.md) 记录重组依据，[目录设计](./Faber-Directory.md#mapping) 列出原 25 个模块的去向和后续规划。
+
+`packages/` 下的 11 个目录按职责组织，公共入口使用 `@faber/<模块名>`。桌面启动层在 [bootstrap](./app/desktop/src/runtime/bootstrap/) 中选择并注入实现。
+
+| 分组 | 模块 |
+| --- | --- |
+| 核心职责 | `commands` 解析意图、`runtime` 管运行、`extensions` 管能力目录、`actions` 管授权调用、`artifacts` 管草稿修订、`kernel` 处理推理 |
+| 可选能力 | `sources` 提供记忆接口，`automation` 提供工作流定义类型，尚未接入执行 |
+| 通信与实现 | `protocol` 校验传输、`sdk` 负责客户端与事件游标、`adapters` 下的实现独立导入，例如 `@faber/adapters/storage` |
+
+### 仓库布局
 
 | 目录 | 职责 |
 | --- | --- |
@@ -68,8 +84,9 @@ npm run dev
 1. 界面通过 [SDK](./packages/sdk/src/client/index.ts) 调用 `describe` 获取可见命令，用 `history` 恢复会话。预加载和主进程验证消息，主进程核对窗口和请求来源。
 2. [RuntimeHost](./packages/runtime/src/host/index.ts) 为 `start` 创建任务和运行，先返回排队状态。会话用 `sessionId` 组织任务。相同的 `requestId` 和参数返回已有记录，`retry` 用新请求标识创建同一任务的另一次运行。
 3. [RunManager](./packages/runtime/src/host/runs/run-manager.ts) 管理执行、取消及默认 120 秒时限。单次 IPC 响应时限为 10 秒。取消和超时通过 AbortSignal 通知执行器，不能强制中止阻塞进程的同步代码或撤销已发生的外部操作。
-4. [Kernel](./packages/kernel/src/loop/turns/run-turn.ts) 通过注入的命令或模型接口完成一轮执行。命令只调用静态绑定的能力。[策略](./packages/security/src/policy/index.ts) 同时约束命令可见性和执行权限。
-5. [SQLite 适配器](./packages/storage/src/sqlite/repositories/runs.ts) 在同一事务内保存运行状态和有序事件。提交之后，界面通过 `subscribe` 收到状态通知并调用 `read` 取回结果。执行期间每 15 秒补查一次状态。SDK 的 `events(runId, after)` 可以补读指定序号之后的事件。
+4. [分发器](./packages/runtime/src/host/dispatch/index.ts) 将斜杠命令交给静态绑定的处理器。命令补全与帮助共享[目录](./packages/extensions/src/catalog/snapshots/index.ts)，[授权入口](./packages/actions/src/execution/invoke.ts) 在执行前重新检查来源和权限。只有普通文本且已注入模型时才进入 [Kernel](./packages/kernel/src/loop/turns/run-turn.ts)。
+5. [SQLite 适配器](./packages/adapters/storage/sqlite/repositories/runs.ts) 在同一事务中保存运行状态、有序事件和可选的首版草稿。提交后界面调用 `read` 取回结果，SDK 按游标去重并在缺帧时使用 `events(runId, after)` 补读。执行期间每 15 秒补查一次状态。
+6. 带 `artifactId` 的运行可用 `revisions(artifactId)` 读取版本，`revise(artifactId, baseRevisionId, content)` 追加修订。过期的基础版本返回 `CONFLICT`，重复保存相同内容不增加版本。
 
 同一数据库由一个宿主独占写入。状态从 `queued` 进入 `running`，终态包括 `completed`、`failed`、`cancelled` 和 `interrupted`。终态不会被迟到的结果覆盖。
 

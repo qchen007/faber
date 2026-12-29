@@ -2,8 +2,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, vi } from 'vitest'
-import { transition, type Run } from '@faber/domain'
-import { SqliteRunStore } from '@faber/storage'
+import { transition, type Run } from '@faber/runtime/domain'
+import { SqliteRunStore } from '@faber/adapters/storage'
 import { RuntimeHost } from '@faber/runtime'
 
 test('重新打开数据库时标记未完成运行，读取历史不会重做操作', () => {
@@ -27,7 +27,7 @@ test('重新打开数据库时标记未完成运行，读取历史不会重做�
 
   const reopened = new SqliteRunStore(file)
   try {
-    const host = new RuntimeHost(reopened, { commands: { suggestions: [], execute } })
+    const host = new RuntimeHost(reopened, { suggestions: [], execute })
     const start = { type: 'start', sessionId: task.sessionId, input: task.input, requestId } as const
     expect(host.request(start)).toMatchObject({ entry: { run: { status: 'interrupted', sequence: 3 } } })
     expect(reopened.events(run.runId, 0).map(e => e.status)).toEqual(['queued', 'running', 'interrupted'])

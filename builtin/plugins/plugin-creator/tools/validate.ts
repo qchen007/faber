@@ -1,1 +1,1 @@
-export { pluginManifest } from '@faber/plugins'
+export { pluginManifest } from '@faber/extensions'

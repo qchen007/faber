@@ -24,6 +24,10 @@ export function createClient(bridge: AgentBridge) {
       (await request({ type: 'retry', taskId, requestId }, 'entry')).entry,
     read: async (runId: string) => (await request({ type: 'read', runId }, 'entry')).entry,
     cancel: async (runId: string) => (await request({ type: 'cancel', runId }, 'entry')).entry,
+    revisions: async (artifactId: string) =>
+      (await request({ type: 'revisions', artifactId }, 'revisions')).revisions,
+    revise: async (artifactId: string, baseRevisionId: string, content: string) =>
+      (await request({ type: 'revise', artifactId, baseRevisionId, content }, 'revisions')).revisions,
     events: async (runId: string, after = 0) =>
       (await request({ type: 'events', runId, after }, 'events')).events,
   }

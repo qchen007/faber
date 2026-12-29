@@ -1,6 +1,1 @@
-export interface AgentDefinition {
-  name: string
-  model: string | null
-  skills: string[]
-  tools: string[]
-}
+export type { AgentDefinition } from '@faber/extensions'

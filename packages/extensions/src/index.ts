@@ -1,0 +1,6 @@
+export * from './catalog'
+export * from './plugins'
+export * from './skills'
+export type { AgentDefinition } from './catalog/contributions/agent'
+export type { Tool } from './catalog/contributions/tool'
+export type { Hook } from './hooks'

@@ -1,4 +1,4 @@
-import { transition } from '@faber/domain'
+import { transition } from '../../domain'
 import type { RunStore } from '../../ports/run-store'
 
 export function markInterrupted(store: RunStore) {
