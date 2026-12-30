@@ -1,6 +1,6 @@
 # Faber 产品与系统架构
 
-Faber 是以聊天为主入口的桌面 Agent。用户在聊天中发起工作，在项目中组织长期资料，通过定时任务重复执行，并在插件与技能中管理可复用能力。
+当前桌面版本以聊天为主入口，项目组织会话与草稿。本文保留这一版的架构与取舍。下一阶段拟把仓库任务作为编程主入口，沿用现有 Host、审批和回执机制，具体见[编程工作台设计与实施方案](./Faber-Coding-Workbench.md)。
 
 [当前功能与使用方法](./README.md) · [目录与依赖](./Faber-Directory.md) · [实现核查](./Faber-Implementation.md) · [开发计划](./Faber-Development-Plan.md)
 

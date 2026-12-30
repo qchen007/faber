@@ -4,6 +4,8 @@ Faber 是一个基于 Electron、Vite、TypeScript、React、Ant Design 和 Zod 
 
 项目进展见 [功能实现核查](./Faber-Implementation.md)、[前端设计与重构记录](./Faber-Frontend.md) 和 [下一步开发计划](./Faber-Development-Plan.md)。
 
+下一阶段的[编程工作台设计提案](./Faber-Coding-Workbench.md)以仓库任务、代码差异、真实项目检查和受控写回为主线。下文只介绍当前已实现的功能。
+
 ## 本地开发
 
 使用 Node.js 22.13 或更高版本，在仓库根目录运行以下命令。

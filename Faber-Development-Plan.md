@@ -1,5 +1,7 @@
 # Faber 下一步开发计划
 
+> **编程工作台提案**　D01–D11 之后建议按 [W1–W6](./Faber-Coding-Workbench.md#9-可分批合入的开发顺序) 推进。先建立项目与真实目录的显式绑定，再交付仓库分析、跨文件候选、真实检查、审查写回与恢复。下文的 A–E 为早期计划，保留用于追溯。
+
 > **Agent 迭代更新**　下文为聊天基线时的分期。D01–D11 采用 [Agent 详细实现方案](./Faber-Agent-Implementation-Plan.md) 的独立编号，涉及 A2、B2–B3、C1–C4 的最新范围、测试与后续工作见 [实施记录](./Faber-Implementation.md#agent-迭代记录)。
 
 依据[产品与系统架构](./Faber-Architecture.md)和[最新功能核查](./Faber-Implementation.md)。本轮已将桌面导航迁移为聊天、定时任务、插件与技能、项目与会话、设置。后续功能应从用户正在处理的对象进入，复用现有运行、授权和版本能力。
