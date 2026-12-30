@@ -105,3 +105,18 @@
     height: 31px;
   }
 }
+.sources {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 8px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  background: var(--selected);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.tools {
+  flex-wrap: wrap;
+}

@@ -72,7 +72,7 @@ node node_modules/electron/install.js
 
 ## 多轮聊天
 
-默认使用同一聊天中成功的普通文本问答，每个任务只选最近一次成功回复。失败、取消、中断、临时片段、本地命令、项目资料和草稿都不会自动加入请求。暂不支持附件、工具调用或自动摘要。
+默认使用同一聊天中成功的普通文本问答，每个任务只选最近一次成功回复。失败、取消、中断、临时片段、本地命令、项目资料和草稿都不会自动加入请求。普通聊天只使用文本问答。需要针对具体文件使用工具时，请在输入框选择“Agent 资料”。
 
 | 输入区的上下文操作 | 效果 |
 | --- | --- |
@@ -88,6 +88,20 @@ node node_modules/electron/install.js
 **重试和重新发送**　重试沿用原任务的模型、连接版本和历史引用。连接变化或重置上下文后，旧请求可能无法重试。选择“使用当前模型重新发送”会按当前设置创建新任务。两种操作都可能产生费用。取消可中断正在接收的请求，无法撤销服务端已经完成的工作。
 
 **阅读回复**　模型回复支持 Markdown、表格、代码高亮、长代码折叠与复制。原始 HTML 不执行，图片不自动加载，HTTP(S) 链接经确认后交给系统浏览器。用户输入、执行错误和命令输出保留原有文本展示。
+
+## 使用 Agent 资料
+
+1. 在模型设置中选择支持原生工具调用的 **Chat Completions** 连接，核对“工具”能力和窗口大小。其他协议仍可用于普通聊天。
+2. 在聊天输入区点 **Agent 资料**，选择不超过 8 份 UTF-8 文本，每份最多 2 MiB。选择只允许本次运行读取这些文件。模型初始只获得代号。发送到模型的片段和每轮请求需要在原生窗口确认。
+3. 默认生成带引用的文档。例如选择两份周记录，发送“请根据两份材料生成周报，列出进展和风险”。勾选“允许部分结果”可以只用获准的资料交付，并标出缺口。取消“带引用文档”可以请求纯文本回答。
+4. 从消息的 Agent 轨迹查看阶段、用量与待审批状态。暂停在步骤边界生效，不撤销已经发生的操作。取消会停止后续动作。重新选取资料重试会新建运行并再次授权。
+5. 在“查看与修订草稿”中点击引用，重新选择原文件在本地核对版本和片段。编辑后旧引用标为待复核。**导出所选版本** 会启动独立运行，只创建新文件，目标已存在时请选择其他名称。
+
+**编程任务**　选择文件后可分别勾选“申请修改文件”和“检查 JS 语法”。修改限每份文件一次唯一文本替换，审批时展示原文和替换内容。检查仅在受限工作线程中解析传统 JavaScript 脚本，不执行脚本、加载项目依赖或运行任意终端命令。检查通过不代表项目构建或测试通过。
+
+**限制与恢复**　每次运行最多 8 轮生成、16 个工具请求，最多 3 个读取并发，默认时限 5 分钟。资料片段单次上限 200 行和 16 KiB，过长请缩小范围。每轮可能独立计费。用量优先采用服务商返回值，缺失时保守估计。已发送的数据无法通过取消收回。写入中断时先核对实际文件，再确认解除待核对状态。临时模式退出不保留核对信息。已导出的文件不会随聊天删除。
+
+启动前将 `FABER_AGENT`、`FABER_EXPORT`、`FABER_AGENT_PATCH` 或 `FABER_AGENT_CHECKS` 分别设为 `0` 可关闭相应能力。完整设计和实施差异见 [Agent 实现方案](./Faber-Agent-Implementation-Plan.md) 和 [实现核查](./Faber-Implementation.md)。
 
 ## 外观与本机偏好
 
@@ -137,7 +151,7 @@ npm run dev
 1. 界面通过 [SDK](./packages/sdk/src/client/index.ts) 调用 `describe` 获取可见命令，用 `workspace` 取项目、聊天、计划和草稿摘要，用 `conversation` 加载当前聊天，`search` 检索会话。预加载和主进程验证消息，主进程核对窗口和请求来源。
 2. [RuntimeHost](./packages/runtime/src/host/index.ts) 为 `start` 创建任务和运行，先返回排队状态。会话用 `sessionId` 组织任务。相同的 `requestId` 和参数返回已有记录，`retry` 用新请求标识创建同一任务的另一次运行。
 3. [RunManager](./packages/runtime/src/host/runs/run-manager.ts) 管理执行、取消及默认 120 秒时限。单次 IPC 响应时限为 10 秒。取消和超时通过 AbortSignal 通知执行器，不能强制中止阻塞进程的同步代码或撤销已发生的外部操作。
-4. [分发器](./packages/runtime/src/host/dispatch/index.ts) 将斜杠命令交给静态绑定的处理器。命令补全与帮助共享[目录](./packages/extensions/src/catalog/snapshots/index.ts)，[授权入口](./packages/actions/src/execution/invoke.ts) 在执行前重新检查来源和权限。只有普通文本且已注入模型时才进入 [Kernel](./packages/kernel/src/loop/turns/run-turn.ts)。
+4. [分发器](./packages/runtime/src/host/dispatch/index.ts) 将斜杠命令交给静态绑定的处理器。命令补全与帮助共享[目录](./packages/extensions/src/catalog/snapshots/index.ts)，[授权入口](./packages/actions/src/execution/invoke.ts) 在执行前重新检查来源和权限。普通聊天在已注入模型时进入 [Kernel](./packages/kernel/src/loop/turns/run-turn.ts)。显式 Agent 任务由 [Agent 驱动器](./app/desktop/src/runtime/bootstrap/agent-driver.ts) 逐轮推进，外部调用统一通过 [Actions](./packages/actions/src/execution/dispatch.ts)。
 5. [SQLite 适配器](./packages/adapters/storage/sqlite/repositories/runs.ts) 在同一事务中保存运行状态、有序事件和可选的首版草稿。提交后界面调用 `read` 取回结果，SDK 按游标去重并在缺帧时使用 `events(runId, after)` 补读。执行期间每 15 秒补查一次状态。
 6. 带 `artifactId` 的运行可用 `revisions(artifactId)` 读取版本，`revise(artifactId, baseRevisionId, content)` 追加修订。过期的基础版本返回 `CONFLICT`，重复保存相同内容不增加版本。
 
@@ -145,4 +159,4 @@ npm run dev
 
 技能命令来自 `builtin/commands/skill/create.yaml`。插件创建命令只由 `builtin/plugins/plugin-creator/plugin.json` 注册。开发者 CLI 命令不会加入用户补全。
 
-自主多步推理、工具审批、检查点续跑、第三方扩展安装与开发者 CLI 等仍待实现。空目录通过 `.gitkeep` 保留，预留代码使用类型、声明或 TODO 标出。`npm run build` 只生成应用代码，尚未配置安装包发行流程。
+跨进程检查点自动续跑、第三方扩展安装与开发者 CLI 等仍待实现。空目录通过 `.gitkeep` 保留，预留代码使用类型、声明或 TODO 标出。`npm run build` 只生成应用代码，尚未配置安装包发行流程。

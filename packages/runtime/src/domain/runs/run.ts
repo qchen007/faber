@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { agentRun } from './agent-run'
 import { modelRef } from '../models'
 
 export const runStatus = z.enum(['queued', 'running', 'completed', 'failed', 'cancelled', 'interrupted'])
@@ -18,6 +19,7 @@ export type RunContext = z.infer<typeof runContext>
 
 export const run = z.strictObject({
   runId: z.uuid(),
+  agent: agentRun.optional(),
   model: modelRef.optional(),
   context: runContext.optional(),
   taskId: z.uuid(),
@@ -29,7 +31,7 @@ export const run = z.strictObject({
 export type Run = z.infer<typeof run>
 
 const transitions: Record<RunStatus, readonly RunStatus[]> = {
-  queued: ['running', 'cancelled', 'interrupted'],
+  queued: ['running', 'failed', 'cancelled', 'interrupted'],
   running: ['completed', 'failed', 'cancelled', 'interrupted'],
   completed: [],
   failed: [],
@@ -45,5 +47,21 @@ export function transition(current: Run, status: RunStatus, text = ''): Run {
   if (!transitions[current.status].includes(status)) {
     throw new Error('非法运行状态变更 ' + current.status + ' → ' + status)
   }
-  return { ...current, status, text, sequence: current.sequence + 1, updatedAt: Date.now() }
+  return {
+    ...current,
+    ...(current.agent &&
+      status !== 'running' && {
+        agent: {
+          ...current.agent,
+          phase: 'closed' as const,
+          controlVersion: current.agent.controlVersion + 1,
+          detail: status === 'completed' ? current.agent.detail : text.slice(0, 500),
+          approvalId: undefined,
+        },
+      }),
+    status,
+    text,
+    sequence: current.sequence + 1,
+    updatedAt: Date.now(),
+  }
 }

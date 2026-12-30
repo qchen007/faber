@@ -1,3 +1,4 @@
+import { AgentRequests } from './agent-request'
 import { ActionError, authorizeChat, type Decision, type OutboundTarget } from '@faber/actions'
 import { generate, ProviderError } from '@faber/adapters/models'
 import type { ModelRef } from '@faber/runtime/domain'
@@ -16,10 +17,11 @@ export class ModelService {
   private snapshots = new Map<string, string>()
   private listeners = new Set<(value: ModelProgress) => void>()
 
+  readonly agent: AgentRequests
   constructor(
     private store: ModelsStore,
     private decide: (target: OutboundTarget) => Promise<Decision>,
-  ) {}
+  ) { this.agent = new AgentRequests(store) }
 
   selection(): InferenceReply {
     return { kind: 'selection', ...this.store.routes() }
@@ -61,12 +63,14 @@ export class ModelService {
   }
 
   clear(runId: string) {
+    this.agent.clear(runId)
     this.active.get(runId)?.abort()
     this.active.delete(runId)
     this.snapshots.delete(runId)
   }
 
   close() {
+    this.agent.close()
     this.grants.clear()
     for (const id of this.active.keys()) this.clear(id)
     this.snapshots.clear()

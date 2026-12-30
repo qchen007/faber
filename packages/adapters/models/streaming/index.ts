@@ -82,7 +82,7 @@ export async function json(response: Response) {
   return parse(raw)
 }
 
-async function* frames(response: Response) {
+export async function* frames(response: Response) {
   let buffer = ''
   for await (const text of decoded(response)) {
     buffer += text

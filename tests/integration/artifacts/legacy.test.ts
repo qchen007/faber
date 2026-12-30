@@ -47,3 +47,23 @@ test('旧库没有修订表时保留原始历史，新增草稿可在同一库�
     rmSync(dir, { recursive: true, force: true })
   }
 })
+test('T18 旧版两类修订迁移与重复打开不破坏已有内容',()=>{
+ const fileDir=mkdtempSync(join(tmpdir(),'faber-migrate-doc-'))
+ const file=join(fileDir,'db.sqlite')
+ const task=crypto.randomUUID(),run=crypto.randomUUID(),artifact=crypto.randomUUID()
+ try {
+   const old=new DatabaseSync(file)
+   old.exec(initialSchema)
+   old.exec(`CREATE TABLE revisions (revisionId TEXT PRIMARY KEY,artifactId TEXT NOT NULL,runId TEXT NOT NULL,
+     version INTEGER NOT NULL,kind TEXT NOT NULL CHECK (kind IN ('skill','plugin')),content TEXT NOT NULL,createdAt INTEGER NOT NULL) STRICT`)
+   old.prepare('INSERT INTO tasks VALUES (?,?,?,?)').run(task,crypto.randomUUID(),'/help',1)
+   old.prepare('INSERT INTO runs VALUES (?,?,?,?,?,?,?,?)').run(run,task,crypto.randomUUID(),'start','completed','result',3,2)
+   old.prepare('INSERT INTO revisions VALUES (?,?,?,?,?,?,?)').run(crypto.randomUUID(),artifact,run,1,'skill','old',2)
+   old.close()
+   for(let i=0;i<2;i++){
+     const store=new SqliteRunStore(file)
+     try {expect(store.revisions(artifact)).toMatchObject([{kind:'skill',content:'old',version:1}])}
+     finally {store.close()}
+   }
+ } finally {rmSync(fileDir,{recursive:true,force:true})}
+})

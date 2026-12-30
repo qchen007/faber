@@ -3,6 +3,7 @@ import { type Entry, isActive } from '@faber/sdk'
 import { Button } from 'antd'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Mark } from '../../../shared/Brand'
+import { AgentTimeline } from '../../../shared/execution/AgentTimeline'
 import { RunControls } from '../../../shared/execution/RunControls'
 import { Markdown } from '../../../shared/markdown/Markdown'
 import styles from './Messages.module.css'
@@ -80,8 +81,9 @@ export function Messages({ turns, progress, onOpenDraft, contextStartTaskId, onR
                   查看与修订草稿
                 </Button>
               )}
+              {run.agent && <AgentTimeline key={run.runId} run={run} />}
               <RunControls entry={entry} {...controls} />
-              {run.model && onResend && !isActive(run.status) && run.status !== 'completed' && (
+              {!run.agent && run.model && onResend && !isActive(run.status) && run.status !== 'completed' && (
                 <Button
                   size="small"
                   type="link"

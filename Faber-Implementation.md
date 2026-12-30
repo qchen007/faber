@@ -1,5 +1,36 @@
 # Faber 功能实现核查
 
+## Agent 迭代记录
+
+本节跟踪 [Agent 详细实现方案](./Faber-Agent-Implementation-Plan.md) D01–D11 的首版实现，基线为 `d565e0c`。后续章节保留原有聊天版本的核查记录。操作说明见 [README](./README.md#使用-agent-资料)。
+
+| 阶段 | 主要落点 | 阶段结束时运行的检查 |
+| --- | --- | --- |
+| D01、D02 | [协议](./packages/protocol/src/commands/agent.ts)、[运行控制](./packages/runtime/src/host/runs/run-manager.ts)、[增量建表](./packages/adapters/storage/sqlite/migrations/agent-runs.ts) | TypeScript 通过，82 项测试通过。含旧请求兼容、重复提交、写入与确认故障 |
+| D03、D04 | [工具视图](./packages/extensions/src/catalog/contributions/tool.ts)、[策略](./packages/actions/src/policy/evaluate.ts)、[受控派发](./packages/actions/src/execution/dispatch.ts)、[调用与回执](./packages/adapters/storage/sqlite/repositories/action-calls.ts) | TypeScript 通过，86 项测试通过。含审批失效、重复派发、取消竞争 |
+| D05、D06 | [指定修订导出](./builtin/tools/artifacts/export.ts)、[上下文选择](./packages/kernel/src/context/assembly/select.ts)、[用量](./packages/kernel/src/context/budget/usage.ts) | 修复 Windows 路径大小写误判后，TypeScript 和 90 项测试通过 |
+| D07、D08 | [模型准备与发送](./app/desktop/src/main/models/agent-request.ts)、[分片聚合](./packages/adapters/models/streaming/aggregate.ts)、[受控读取](./builtin/tools/workspace/read-text.ts) | TypeScript 和 93 项测试通过。含重定向、断流、来源替换、续读 |
+| D09、D10 | [推理决策](./packages/kernel/src/loop/turns/advance.ts)、[桌面驱动](./app/desktop/src/runtime/bootstrap/agent-driver.ts)、[执行轨迹](./app/desktop/src/renderer/shared/execution/AgentTimeline.tsx)、[引用](./packages/artifacts/src/review/citations.ts) | TypeScript 和 95 项测试通过。修复文件尾换行导致的行号偏差，Electron 25 项通过 |
+| D11 | [单处替换](./builtin/tools/workspace/apply-patch.ts)、[授权检查](./builtin/tools/workspace/run-check.ts)、[脚本解析](./packages/adapters/sandbox/runners/check.ts) | 首轮 TypeScript 和 97 项测试通过。随后补测真实桌面进程中的读、写、检查及版本核对 |
+
+**最终回归环境**　Windows，项目自带 Vitest 和 Electron 测试工具。类型检查、前端静态检查、生产构建、39 个文件的 106 项非桌面测试与 14 个文件的 28 项桌面测试通过。上表各行均为当时全量，不可相加。
+
+**测试证据**
+
+- [请求与提交故障](./tests/integration/runtime/commit-failure.test.ts) 在提交前后注入故障。派发登记确认丢失时没有外部动作，其他可确定的提交不重复执行。
+- [桌面验收](./tests/e2e/weekly-report/delivery.test.ts) 使用临时配置、固定资料、真实 Electron 与本机 HTTP 模拟服务，替换系统对话框的选择结果。覆盖 A、B 全部获准，只允许 A，必需资料拒绝，伪造引用，及修改后检查脚本。模拟服务端断言实际请求次数和正文，导出检查最终文件内容。
+- [旧库迁移](./tests/integration/artifacts/legacy.test.ts)、[未决回执](./tests/integration/actions/receipts.test.ts)、[审批](./tests/integration/actions/approvals.test.ts) 与 [写入冲突](./tests/integration/actions/program.test.ts) 单独验证恢复和权限边界。
+
+**实施差异和待验证项**
+
+1. 先支持 Chat Completions 原生工具协议。模型测试使用模拟服务，尚未用真实推理模型复验工具选择与引用质量。未使用个人凭据，也未向外部模型发送文件。普通聊天继续使用原协议。
+2. 运行与阶段状态复用 Host 和 SQLite。`agent_steps` 关联每步清单、预算、回执和检查点，运行内允许暂停恢复。进程退出后只恢复已提交事实，人工核对未知效果。重新执行需新运行和重新选取资料，未提供跨进程从任意模型轮次续跑。
+3. 许可限定本次操作或本次运行的同范围片段。审批由原生窗口发起，聊天卡显示状态。没有长期授权管理面板。用户可取消运行，已有外部效果不会随之撤销。导出仅允许排他创建新文件。写入结果不确定时通过人工核对解除保护，不能充当自动成功凭证。
+4. 上下文按完整消息组、优先级和来源筛选，使用保守字节估算与结构化摘要。运行中累计限制为 131,072 Token，当前无真实价格表，费用上限接口仅做了单元验证。文档引用核验只保证能定位片段，内容结论仍应人工核对。
+5. 单文件补丁只支持已批准片段中的唯一文本替换。使用同一文件句柄复核版本并写入，应用内同目标串行，不承诺能阻止其他程序在检查后同时写入。校验只支持传统 JS 脚本语法，未开放通用命令、任意测试程序或第三方沙箱。
+
+## 原聊天版本核查
+
 **本轮基线**　从 [6243220](https://github.com/qchen007/faber/commit/6243220fadb6cee2eb6d2dbbcda3a27792828c01) 的运行框架出发，以下状态已按聊天、项目与会话、定时任务、插件与技能、设置的桌面重构更新。详见[架构设计](./Faber-Architecture.md)、[目录](./Faber-Directory.md)与[开发计划](./Faber-Development-Plan.md)。
 
 **结论**　用户可在聊天中执行四条本地命令，在项目中组织对话和草稿，也可安排命令在应用运行期间重复执行。草稿能在来源聊天、项目文件和扩展库中查看及修订。可通过已授权的模型连接进行多轮文本对话。一般文件访问、确认导出和第三方扩展安装尚未开放。

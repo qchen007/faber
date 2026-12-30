@@ -60,7 +60,7 @@ export function useConversation(refreshWorkspace: () => Promise<unknown>) {
     // A clock trigger can finish outside the current conversation.
     if (!isActive(event.status)) void refreshWorkspace()
     if (running.some((run) => run.runId === event.runId)) void notify(event)
-    else if (!isActive(event.status)) void load()
+    else if (!isActive(event.status) || event.progress) void load()
   })
   useEffect(() => client.subscribe?.(receive), [])
   useEffect(() => {

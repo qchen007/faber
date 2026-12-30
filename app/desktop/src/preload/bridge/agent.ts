@@ -1,10 +1,14 @@
 import { ipcRenderer } from 'electron'
-import { externalLink, linkChannel } from '@faber/protocol'
+import { citationChannel,citationRequest,sourcesChannel, pickedSources, externalLink, linkChannel } from '@faber/protocol'
 import { modelCommand, modelProgress, modelResponse, modelsChannel, progressChannel } from '@faber/protocol'
 import { settingsChannel, settingsCommand, settingsResponse } from '@faber/protocol'
 import { agentChannel, eventChannel, runEvent, protocolCommand, response, type AgentBridge } from '@faber/protocol'
 
 export const agent: AgentBridge = {
+  verifyCitation(params){return ipcRenderer.invoke(citationChannel,citationRequest.parse(params))},
+  async selectSources(sessionId) {
+    return pickedSources.parse(await ipcRenderer.invoke(sourcesChannel, sessionId))
+  },
   async openLink(url) {
     await ipcRenderer.invoke(linkChannel, externalLink.parse(url))
   },

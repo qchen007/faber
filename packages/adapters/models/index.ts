@@ -107,3 +107,11 @@ export async function* generate(
     throw new ProviderError('模型连接失败或中断，请检查服务地址和网络。')
   }
 }
+import { aggregate } from './streaming/aggregate'
+export { aggregate }
+export { prepareRequest, type ChatInput } from './gateway/prepare'
+
+export async function sendAgent(prepared: {url:string;body:string;stream:boolean},signal:AbortSignal,key?:string) {
+  const response = await request(prepared.url,{method:'POST',headers:headers('chat',key),body:prepared.body,signal})
+  return aggregate(response,prepared.stream,key)
+}

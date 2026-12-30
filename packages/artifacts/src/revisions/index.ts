@@ -19,7 +19,8 @@ export function firstRevision(runId: string, value: Draft): Revision {
 
 export function revise(base: Revision, content: string): Revision {
   return revision.parse({
-    ...base, content, version: base.version + 1, revisionId: crypto.randomUUID(), createdAt: Date.now(),
+    ...base, ...(base.citations && {citations:base.citations.map(c=>({...c,review:true}))}),
+    content, version: base.version + 1, revisionId: crypto.randomUUID(), createdAt: Date.now(),
   })
 }
 

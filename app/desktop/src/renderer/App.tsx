@@ -223,6 +223,12 @@ export function App({ settings }: { settings: SettingsController }) {
                 {!schedule && (
                   <Composer
                     key={active}
+                    sessionId={active}
+                    toolsReady={
+                      !!selected?.ready &&
+                      selected.connection.protocol === 'chat' &&
+                      selected.model.capabilities.tools
+                    }
                     modelReady={available}
                     modelUnavailable={unavailable}
                     context={{
@@ -243,7 +249,9 @@ export function App({ settings }: { settings: SettingsController }) {
                     onSubmit={(command) =>
                       runtime.submit({
                         ...inputs.prepare(active, command),
-                        options: session.options(single && !command.input.startsWith('/')),
+                        options: command.agent
+                          ? { ...session.options(single), ...command.agent }
+                          : session.options(single && !command.input.startsWith('/')),
                       })
                     }
                   />

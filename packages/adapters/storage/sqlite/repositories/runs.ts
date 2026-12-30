@@ -1,16 +1,21 @@
+import { agentSchema } from '../migrations/agent-runs'
+import { recordStep } from './action-calls'
+import type { ActionRecord, StepRecord } from '@faber/runtime/domain'
 import { DatabaseSync } from 'node:sqlite'
 import { task, run, startOptions, UserError, type Run, type StartOptions, type WorkspaceChange } from '@faber/runtime/domain'
 import type { RecordEntry, RunStore } from '@faber/runtime'
 import type { Revision } from '@faber/artifacts'
 import { insertRevision, readRevisions } from './revisions'
-import { revisionSchema } from '../migrations/revisions'
+import { migrateDocuments, revisionSchema } from '../migrations/revisions'
 import { applyChange, hasActivePrompt, readPreferences, readWorkspace, savePreferences, searchChats, schedules } from './workspace'
 import { workspaceSchema } from '../migrations/workspace'
 import { initialSchema } from '../migrations/initial'
 import { appendEvent, readEvents } from './events'
 
-const query = `SELECT r.*, t.sessionId, t.input, t.createdAt, a.artifactId, m.selection, x.snapshot, x.options
+const query = `SELECT r.*, g.snapshot AS agent,
+  (SELECT callId FROM action_calls ac WHERE ac.runId=r.runId AND ac.state='unknown' AND ac.operation='write' LIMIT 1) AS unresolved, t.sessionId, t.input, t.createdAt, a.artifactId, m.selection, x.snapshot, x.options
   FROM runs r JOIN tasks t USING(taskId)
+  LEFT JOIN agent_runs g ON g.runId = r.runId
   LEFT JOIN run_contexts x ON x.runId = r.runId
   LEFT JOIN run_models m ON m.runId = r.runId
   LEFT JOIN revisions a ON a.runId = r.runId AND a.version = 1`
@@ -21,6 +26,7 @@ function decode(row: Record<string, unknown>): RecordEntry {
     ...(row.artifactId ? { artifactId: String(row.artifactId) } : {}),
     task: task.parse({ taskId, sessionId, input, createdAt }),
     run: run.parse({ taskId, runId, status, text, sequence, updatedAt,
+      ...(row.agent ? { agent: { ...JSON.parse(String(row.agent)), ...(!!row.unresolved && {callId:row.unresolved,outcome:'unknown'}) } } : {}),
       ...(row.snapshot ? { context: JSON.parse(String(row.snapshot)) } : {}),
       ...(row.selection ? { model: JSON.parse(String(row.selection)) } : {}) }),
   }
@@ -35,7 +41,13 @@ export class SqliteRunStore implements RunStore {
     this.db = new DatabaseSync(file)
     this.db.exec(initialSchema)
     this.db.exec(revisionSchema)
-    this.transaction(() => this.db.exec(workspaceSchema))
+    this.transaction(() => {
+      migrateDocuments(this.db)
+      this.db.exec(workspaceSchema + agentSchema)
+      // The prior worker may have terminated between cancellation and a late external receipt.
+      this.db.exec(`UPDATE action_calls SET state='unknown' WHERE state='dispatchCommitted'
+        AND runId IN (SELECT runId FROM runs WHERE status NOT IN ('queued','running'))`)
+    })
   }
 
   close() {
@@ -94,7 +106,7 @@ export class SqliteRunStore implements RunStore {
     const rows = this.db.prepare(`SELECT t.input, r.runId, r.text FROM tasks t
       JOIN runs r ON r.rowid=(
         SELECT x.rowid FROM runs x JOIN run_models m ON m.runId=x.runId
-        WHERE x.taskId=t.taskId AND x.status='completed' AND length(x.text)>0
+        WHERE NOT EXISTS (SELECT 1 FROM agent_runs ag WHERE ag.runId=x.runId) AND x.taskId=t.taskId AND x.status='completed' AND length(x.text)>0
         ORDER BY x.rowid DESC LIMIT 1
       )
       WHERE t.sessionId=? AND t.rowid>? AND substr(t.input,1,1)<>'/'
@@ -124,18 +136,30 @@ export class SqliteRunStore implements RunStore {
         (runId, taskId, requestId, operation, status, text, sequence, updatedAt)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(run.runId, task.taskId, requestId, operation, run.status, run.text, run.sequence, run.updatedAt)
+      recordStep(this.db, run)
       if (run.model) this.db.prepare('INSERT INTO run_models VALUES (?, ?)').run(run.runId, JSON.stringify(run.model))
       if (run.context || options) this.db.prepare('INSERT INTO run_contexts(runId, snapshot, options) VALUES (?, ?, ?)')
         .run(run.runId, run.context ? JSON.stringify(run.context) : null, options ? JSON.stringify(options) : null)
     })
   }
 
-  update(run: Run, initial?: Revision) {
+  control(id: string) {
+    return this.db.prepare('SELECT runId, operation, expected FROM control_requests WHERE requestId=?').get(id) as
+      { runId: string; operation: string; expected: number } | undefined
+  }
+
+  action(runId: string, callId: string) {
+    return this.db.prepare('SELECT *, stepKey AS key FROM action_calls WHERE runId=? AND callId=?')
+      .get(runId, callId) as unknown as ActionRecord | undefined
+  }
+
+  update(run: Run, initial?: Revision, record?: StepRecord) {
     this.commit(run, () => {
       const result = this.db.prepare(`UPDATE runs SET status = ?, text = ?, sequence = ?, updatedAt = ?
         WHERE runId = ? AND sequence = ?`)
         .run(run.status, run.text, run.sequence, run.updatedAt, run.runId, run.sequence - 1)
       if (result.changes !== 1) throw new Error('运行记录已变更')
+      recordStep(this.db, run, record)
       if (initial) {
         if (initial.runId !== run.runId || initial.version !== 1 || run.status !== 'completed') {
           throw new Error('草稿与运行不匹配')

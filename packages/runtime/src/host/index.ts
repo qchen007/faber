@@ -1,4 +1,4 @@
-import { isActive, UserError, type Task, type Schedule } from '../domain'
+import { type StartOptions, isActive, UserError, type Task, type Schedule } from '../domain'
 import { RunEvents } from '../events'
 import { revise } from '@faber/artifacts'
 import type { Executor } from '../ports/executor'
@@ -17,14 +17,22 @@ export class RuntimeHost {
   constructor(
     private readonly store: RunStore,
     private readonly executor: Executor,
-    timeoutMs = 120_000,
+    timeoutMs?: number,
   ) {
     markInterrupted(store)
-    this.manager = new RunManager(store, executor, timeoutMs, this.events)
+    this.manager = new RunManager(store, executor, timeoutMs ?? 120_000, this.events, timeoutMs)
   }
 
   request(command: HostRequest): HostResult {
     switch (command.type) {
+      case 'exportRevision':
+      case 'pause':
+      case 'resume':
+      case 'reconcileCall':
+        try { return this.manager.control(command) }
+        catch (error) {
+          return { kind: 'error', code: 'CONFLICT', message: error instanceof UserError ? error.message : '操作已失效，请刷新。' }
+        }
       case 'workspace': {
         const change = command.change
         if (change?.type === 'saveSchedule' && !this.canSchedule(change.schedule.command)) {
@@ -108,6 +116,7 @@ export class RuntimeHost {
       return { kind: 'entry', entry: previous.entry }
     }
 
+    let retryOptions: StartOptions | undefined
     let task: Task
     if (command.type === 'retry') {
       const latest = this.store.latest(command.taskId)
@@ -115,13 +124,22 @@ export class RuntimeHost {
       if (isActive(latest.run.status)) {
         return { kind: 'error', code: 'CONFLICT', message: '任务正在运行。' }
       }
+      const spec=latest.run.agent?.spec
+      if (spec?.mode==='agent') {
+        if (spec.patch || latest.run.agent?.outcome==='unknown') {
+          return {kind:'error',code:'CONFLICT',message:'请先核对写入情况，修改文件需要重新提交任务。'}
+        }
+        if (!command.selectionIds || command.selectionIds.length!==spec.selectionIds.length)
+          return {kind:'error',code:'CONFLICT',message:'请重新选择对应数量的资料。'}
+        retryOptions={...spec,selectionIds:command.selectionIds}
+      } else if(command.selectionIds) return {kind:'error',code:'CONFLICT',message:'此任务不接受资料。'}
       task = latest.task
     } else {
       task = { taskId: crypto.randomUUID(), sessionId: command.sessionId, input: command.input, createdAt: Date.now() }
     }
     try {
       const entry = this.manager.enqueue(task, command.requestId, command.type, slot,
-        command.type === 'start' ? command.options : undefined)
+        command.type === 'start' ? command.options : retryOptions)
       return { kind: 'entry', entry }
     } catch (error) {
       if (error instanceof UserError) return { kind: 'error', code: 'CONFLICT', message: error.message }

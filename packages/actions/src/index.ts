@@ -1,3 +1,6 @@
 export * from './policy'
 export * from './execution/invoke'
 export * from './policy/outbound'
+export * from './policy/evaluate'
+export * from './approvals/request'
+export * from './execution/dispatch'

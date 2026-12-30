@@ -1,3 +1,5 @@
+import { ResourcePicker } from '../approvals/resource-picker'
+import { handlePrivate } from '../approvals/private'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { app, utilityProcess } from 'electron'
@@ -6,12 +8,16 @@ import { inferenceRequest, isActive, type InferenceReply, type ModelCommand } fr
 import type { ModelService } from '../models/service'
 import { runEvent, responseEnvelope, type ProtocolCommand, type Response } from '@faber/protocol'
 
-const unavailable = { kind: 'error', code: 'UNAVAILABLE', message: '运行进程不可用，请重新启动 Faber。' } as const
+const unavailable = {
+  kind: 'error',
+  code: 'UNAVAILABLE',
+  message: '运行进程不可用，请重新启动 Faber。',
+} as const
 
 export function launchRuntime(models: ModelService) {
-  const database = process.env.FABER_PERSIST_HISTORY === '1'
-    ? join(app.getPath('userData'), 'history.sqlite')
-    : ':memory:'
+  const resources = new ResourcePicker()
+  const database =
+    process.env.FABER_PERSIST_HISTORY === '1' ? join(app.getPath('userData'), 'history.sqlite') : ':memory:'
   const worker = utilityProcess.fork(join(import.meta.dirname, 'worker.js'), [database])
   const pending = new Map<string, (result: Response) => void>()
   const events = new RunEvents()
@@ -22,6 +28,17 @@ export function launchRuntime(models: ModelService) {
   send(models.selection())
 
   worker.on('message', (data) => {
+    if (data?.privateRequest) {
+      const request = data.privateRequest
+      const reply = (result: object) => {
+        if (!stopped) worker.postMessage({ privateReply: { id: request.id, ...result } })
+      }
+      void handlePrivate(request, models.agent, resources).then(
+        (value) => reply({ value }),
+        () => reply({ error: '操作未完成' }),
+      )
+      return
+    }
     if (data?.inference) {
       const request = inferenceRequest.safeParse(data.inference)
       if (request.success) void models.handle(request.data, send)
@@ -29,7 +46,10 @@ export function launchRuntime(models: ModelService) {
     }
     if (data?.event) {
       const event = runEvent.safeParse(data.event)
-      if (event.success && !isActive(event.data.status)) models.clear(event.data.runId)
+      if (event.success && !isActive(event.data.status)) {
+        models.clear(event.data.runId)
+        resources.clear(event.data.runId)
+      }
       if (event.success) events.publish(event.data)
       return
     }
@@ -43,10 +63,12 @@ export function launchRuntime(models: ModelService) {
   })
 
   return {
+    resources,
     progress: models.subscribe.bind(models),
     async configure(command: ModelCommand) {
       const result = await models.request(command)
-      if (result.kind === 'catalog' && command.type !== 'list' && command.type !== 'test') send(models.selection())
+      if (result.kind === 'catalog' && command.type !== 'list' && command.type !== 'test')
+        send(models.selection())
       return result
     },
     subscribe: events.subscribe.bind(events),
@@ -55,13 +77,23 @@ export function launchRuntime(models: ModelService) {
       const id = randomUUID()
       return new Promise<Response>((resolve) => {
         // This deadline only covers a single IPC exchange, never the task lifetime.
-        const timer = setTimeout(() => finish({
-          kind: 'error', code: 'TIMEOUT', message: '请求响应超时，请刷新查看任务状态。',
-        }), 10_000)
+        const timer = setTimeout(
+          () =>
+            finish({
+              kind: 'error',
+              code: 'TIMEOUT',
+              message: '请求响应超时，请刷新查看任务状态。',
+            }),
+          10_000,
+        )
         function finish(result: Response) {
           clearTimeout(timer)
           pending.delete(id)
-          if (result.kind === 'workspace' && command.type === 'workspace' && command.change?.type === 'deleteChat') {
+          if (
+            result.kind === 'workspace' &&
+            command.type === 'workspace' &&
+            command.change?.type === 'deleteChat'
+          ) {
             models.forget(command.change.id)
           }
           resolve(result)
@@ -74,6 +106,9 @@ export function launchRuntime(models: ModelService) {
         }
       })
     },
-    stop: () => { models.close(); worker.kill() },
+    stop: () => {
+      models.close()
+      worker.kill()
+    },
   }
 }

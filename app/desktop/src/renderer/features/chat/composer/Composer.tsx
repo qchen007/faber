@@ -1,8 +1,9 @@
 import { ApiOutlined, ArrowUpOutlined, BulbOutlined, CodeOutlined } from '@ant-design/icons'
 import type { Suggestion } from '@faber/sdk'
-import { Button, Input, type InputRef } from 'antd'
+import { App, Button, Checkbox, Input, type InputRef } from 'antd'
 import { useRef, useState } from 'react'
 import { expectsName } from '../../../shared/commands'
+import { client } from '../../../state/client'
 import type { Command } from '../../../state/submission'
 import styles from './Composer.module.css'
 import { ContextMenu, type ContextProps } from './ContextMenu'
@@ -15,6 +16,8 @@ const shortcuts = [
 ]
 
 interface Props {
+  sessionId: string
+  toolsReady: boolean
   commands: Suggestion[]
   input: string
   empty: boolean
@@ -29,6 +32,8 @@ interface Props {
 }
 
 export function Composer({
+  sessionId,
+  toolsReady,
   commands,
   input,
   empty,
@@ -41,6 +46,31 @@ export function Composer({
   onChange,
   onSubmit,
 }: Props) {
+  const { message } = App.useApp()
+  const [sources, setSources] = useState<{ id: string; name: string }[]>([])
+  const [patch, setPatch] = useState(false)
+  const [check, setCheck] = useState(false)
+  const [partial, setPartial] = useState(false)
+  const [document, setDocument] = useState(true)
+  const [choosing, setChoosing] = useState(false)
+  async function chooseSources() {
+    if (!toolsReady || !client.selectSources) return
+    setChoosing(true)
+    try {
+      const picked = await client.selectSources(sessionId)
+      if (picked.length) {
+        setSources(picked)
+        setPartial(false)
+        setPatch(false)
+        setCheck(false)
+        setDocument(true)
+      }
+    } catch {
+      void message.error('请选择最多 8 个普通文本文件，每个文件不超过 2 MiB。')
+    } finally {
+      setChoosing(false)
+    }
+  }
   const editor = useRef<InputRef>(null)
   const [menu, setMenu] = useState<'auto' | 'all' | 'closed'>('auto')
   const candidates = menu === 'closed' || !canSend ? [] : menu === 'all' ? commands : suggest(input, commands)
@@ -48,7 +78,25 @@ export function Composer({
   function send(value: string, source: Command['source']) {
     if (!value.trim() || !canSend || (!modelReady && !value.trimStart().startsWith('/'))) return
     setMenu('closed')
-    onSubmit({ input: value.trim(), source })
+    if (sources.length && !value.trimStart().startsWith('/')) {
+      if (!toolsReady || choosing) {
+        void message.error('请切换到支持工具的 Chat Completions 模型。')
+        return
+      }
+      onSubmit({
+        input: value.trim(),
+        source,
+        agent: {
+          mode: 'agent',
+          selectionIds: sources.map((s) => s.id),
+          deliverable: document ? 'document' : 'answer',
+          allowPartial: partial,
+          ...(patch && { patch: true }),
+          ...(check && { check: true }),
+        },
+      })
+      setSources([])
+    } else onSubmit({ input: value.trim(), source })
     editor.current?.focus()
   }
 
@@ -76,6 +124,47 @@ export function Composer({
               </Button>
             ))}
           </fieldset>
+        )}
+        {!!sources.length && (
+          <div className={styles.sources}>
+            <strong>Agent · 本次资料</strong>
+            {sources.map((s, i) => (
+              <span key={s.id}>
+                {String.fromCharCode(65 + i)} · {s.name}
+              </span>
+            ))}
+            <Checkbox
+              disabled={patch || check}
+              checked={document}
+              onChange={(e) => setDocument(e.target.checked)}
+            >
+              带引用文档
+            </Checkbox>
+            <Checkbox
+              checked={patch}
+              onChange={(e) => {
+                setPatch(e.target.checked)
+                setDocument(false)
+              }}
+            >
+              申请修改文件
+            </Checkbox>
+            <Checkbox
+              checked={check}
+              onChange={(e) => {
+                setCheck(e.target.checked)
+                setDocument(false)
+              }}
+            >
+              检查 JS 语法
+            </Checkbox>
+            <Checkbox checked={partial} onChange={(e) => setPartial(e.target.checked)}>
+              允许部分结果
+            </Checkbox>
+            <Button size="small" type="text" onClick={() => setSources([])}>
+              移除资料
+            </Button>
+          </div>
         )}
         <Input.TextArea
           className={styles.editor}
@@ -120,6 +209,22 @@ export function Composer({
           >
             本地命令
           </Button>
+          {modelReady && client.selectSources && (
+            <Button
+              size="small"
+              type="text"
+              disabled={!canSend || !toolsReady}
+              loading={choosing}
+              title={
+                toolsReady
+                  ? '选择本次 Agent 可读资料，发送前单独审批'
+                  : '需要支持工具调用的 Chat Completions 模型'
+              }
+              onClick={chooseSources}
+            >
+              Agent 资料
+            </Button>
+          )}
           {modelReady && <ContextMenu {...context} disabled={!canSend} empty={empty} />}
           <Button
             aria-label="发送"

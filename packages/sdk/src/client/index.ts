@@ -1,7 +1,18 @@
-import type { AgentBridge, ModelCommand, ProtocolCommand, Response, SettingsCommand, StartOptions, WorkspaceChange } from '@faber/protocol'
+import type {
+  AgentBridge,
+  ModelCommand,
+  ProtocolCommand,
+  Response,
+  SettingsCommand,
+  StartOptions,
+  WorkspaceChange,
+} from '@faber/protocol'
 
 export class RequestError extends Error {
-  constructor(readonly code: string, message: string) {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
     super(message)
   }
 }
@@ -15,6 +26,8 @@ export function createClient(bridge: AgentBridge) {
   }
 
   return {
+    verifyCitation: bridge.verifyCitation?.bind(bridge),
+    selectSources: bridge.selectSources?.bind(bridge),
     openLink: bridge.openLink?.bind(bridge),
     onProgress: bridge.onProgress?.bind(bridge),
     async models(command: ModelCommand) {
@@ -31,16 +44,32 @@ export function createClient(bridge: AgentBridge) {
     },
     subscribe: bridge.subscribe?.bind(bridge),
     describe: () => request({ type: 'describe' }, 'description'),
-    workspace: async (change?: WorkspaceChange) => (await request({ type: 'workspace', change }, 'workspace')).workspace,
+    workspace: async (change?: WorkspaceChange) =>
+      (await request({ type: 'workspace', change }, 'workspace')).workspace,
     search: async (query: string) => (await request({ type: 'search', query }, 'matches')).sessionIds,
-    conversation: async (sessionId: string) => (await request({ type: 'conversation', sessionId }, 'history')).entries,
+    conversation: async (sessionId: string) =>
+      (await request({ type: 'conversation', sessionId }, 'history')).entries,
     history: async () => (await request({ type: 'history' }, 'history')).entries,
-    start: async (input: string, sessionId: string = crypto.randomUUID(), requestId: string = crypto.randomUUID(), options?: StartOptions) =>
-      (await request({ type: 'start', input, sessionId, requestId, ...(options && { options }) }, 'entry')).entry,
-    retry: async (taskId: string, requestId: string = crypto.randomUUID()) =>
-      (await request({ type: 'retry', taskId, requestId }, 'entry')).entry,
+    start: async (
+      input: string,
+      sessionId: string = crypto.randomUUID(),
+      requestId: string = crypto.randomUUID(),
+      options?: StartOptions,
+    ) =>
+      (await request({ type: 'start', input, sessionId, requestId, ...(options && { options }) }, 'entry'))
+        .entry,
+    retry: async (taskId: string, requestId: string = crypto.randomUUID(), selectionIds?: string[]) =>
+      (await request({ type: 'retry', taskId, requestId, ...(selectionIds && { selectionIds }) }, 'entry'))
+        .entry,
     read: async (runId: string) => (await request({ type: 'read', runId }, 'entry')).entry,
     cancel: async (runId: string) => (await request({ type: 'cancel', runId }, 'entry')).entry,
+    reconcileCall: async (runId: string, callId: string) =>
+      (await request({ type: 'reconcileCall', runId, callId, requestId: crypto.randomUUID() }, 'entry'))
+        .entry,
+    exportRevision: async (artifactId: string, revisionId: string, requestId: string = crypto.randomUUID()) =>
+      (await request({ type: 'exportRevision', artifactId, revisionId, requestId }, 'entry')).entry,
+    control: async (type: 'pause' | 'resume', runId: string, expectedControlVersion: number) =>
+      (await request({ type, runId, expectedControlVersion, requestId: crypto.randomUUID() }, 'entry')).entry,
     revisions: async (artifactId: string) =>
       (await request({ type: 'revisions', artifactId }, 'revisions')).revisions,
     revise: async (artifactId: string, baseRevisionId: string, content: string) =>

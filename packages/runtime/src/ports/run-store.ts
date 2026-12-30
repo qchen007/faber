@@ -1,5 +1,5 @@
 import type { Revision, RevisionStore } from '@faber/artifacts'
-import type { Chat, Task, Run, Workspace, WorkspaceChange, Schedule, StartOptions } from '../domain'
+import type { StepRecord, Chat, Task, Run, Workspace, WorkspaceChange, Schedule, StartOptions } from '../domain'
 import type { RunEvent } from '../events'
 
 export interface RecordEntry {
@@ -11,7 +11,9 @@ export interface RecordEntry {
 export interface RunStore extends RevisionStore {
   readonly persistent: boolean
   insert(entry: RecordEntry, requestId: string, operation: 'start' | 'retry', slot?: string, options?: StartOptions): void
-  update(run: Run, initial?: Revision): void
+  update(run: Run, initial?: Revision, record?: StepRecord): void
+  control?(id: string): { runId: string; operation: string; expected: number } | undefined
+  action?(runId: string, callId: string): StepRecord['action']
   find(runId: string): RecordEntry | undefined
   byRequest(requestId: string): { entry: RecordEntry; operation: string; options?: StartOptions } | undefined
   chatState(sessionId: string): Pick<Chat, 'preferences' | 'contextStartTaskId'> | undefined

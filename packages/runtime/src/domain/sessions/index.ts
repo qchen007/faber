@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { agentOptions } from '../runs/agent-run'
 import { inputText } from '../tasks/task'
 
 const name = z.string().trim().min(1).max(100)
@@ -10,10 +11,14 @@ export const chatPreferences = z.strictObject({
 })
 export type ChatPreferences = z.infer<typeof chatPreferences>
 export const defaultChatPreferences: ChatPreferences = { model: 'default', contextEnabled: true }
-export const startOptions = z.strictObject({
+const preferences = {
   initialPreferences: chatPreferences.optional(),
   single: z.literal(true).optional(),
-})
+}
+export const startOptions = z.union([
+  z.strictObject({ ...preferences, mode: z.literal('chat').optional() }),
+  agentOptions.extend(preferences),
+])
 export type StartOptions = z.infer<typeof startOptions>
 export const chat = z.strictObject({
   id: z.uuid(), title: name, projectId, pinned: z.boolean(), archived: z.boolean(), updatedAt: z.int(),
@@ -28,7 +33,7 @@ export const schedule = z.strictObject({
   enabled: z.boolean(),
 })
 export const draftSummary = z.strictObject({
-  artifactId: z.uuid(), sessionId: z.uuid(), kind: z.enum(['skill', 'plugin']),
+  artifactId: z.uuid(), sessionId: z.uuid(), kind: z.enum(['skill', 'plugin', 'document']),
   input: z.string(), version: z.int().positive(), createdAt: z.int(),
 })
 export const workspace = z.strictObject({

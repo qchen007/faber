@@ -1,6 +1,7 @@
 import { LoadingOutlined, RedoOutlined, StopOutlined } from '@ant-design/icons'
 import { type Entry, isActive } from '@faber/sdk'
-import { Button } from 'antd'
+import { App, Button } from 'antd'
+import { client, explain } from '../../state/client'
 import styles from './RunControls.module.css'
 
 interface Props {
@@ -11,6 +12,37 @@ interface Props {
 }
 
 export function RunControls({ entry: { task, run }, canRetry, onRetry, onCancel }: Props) {
+  const { message } = App.useApp()
+  if (
+    run.agent?.spec.mode === 'agent' &&
+    !run.agent.spec.patch &&
+    !isActive(run.status) &&
+    run.status !== 'completed' &&
+    run.agent.outcome !== 'unknown'
+  ) {
+    const retry = async () => {
+      try {
+        const picked = await client.selectSources?.(task.sessionId)
+        if (picked?.length)
+          await client.retry(
+            task.taskId,
+            crypto.randomUUID(),
+            picked.map((f) => f.id),
+          )
+      } catch (error) {
+        void message.error(explain(error))
+      }
+    }
+    return (
+      <Button size="small" disabled={!canRetry} onClick={retry}>
+        重新选取资料并重试
+      </Button>
+    )
+  }
+  if (run.agent && !isActive(run.status) && run.status !== 'completed')
+    return (
+      <small>{run.agent.spec.mode === 'agent' ? '请重新选择资料后发送。' : '请在修订中重新导出。'}</small>
+    )
   if (run.status === 'completed') return null
   const active = isActive(run.status)
   return (

@@ -6,9 +6,13 @@ import type { Revision } from '@faber/artifacts'
 
 export type Submission =
   | { type: 'start'; sessionId: string; requestId: string; input: string; options?: StartOptions }
-  | { type: 'retry'; taskId: string; requestId: string }
+  | { type: 'retry'; taskId: string; requestId: string; selectionIds?: string[] }
 
-export type HostRequest = Submission
+export type HostRequest =
+  | Submission
+  | { type: 'exportRevision'; requestId: string; artifactId: string; revisionId: string }
+  | { type: 'pause' | 'resume'; requestId: string; runId: string; expectedControlVersion: number }
+  | { type: 'reconcileCall'; requestId: string; runId: string; callId: string }
   | { type: 'workspace'; change?: WorkspaceChange }
   | { type: 'conversation'; sessionId: string }
   | { type: 'search'; query: string }
@@ -28,13 +32,37 @@ export type HostResult =
   | { kind: 'revisions'; revisions: Revision[] }
   | { kind: 'error'; code: 'NOT_FOUND' | 'CONFLICT'; message: string }
 
-export function sameSubmission(previous: { entry: RecordEntry; operation: string; options?: StartOptions }, command: Submission) {
+export function sameSubmission(
+  previous: { entry: RecordEntry; operation: string; options?: StartOptions },
+  command: Submission,
+) {
   const { task } = previous.entry
   if (previous.operation !== command.type) return false
-  if (command.type === 'retry') return task.taskId === command.taskId
+  if (command.type === 'retry')
+    return (
+      task.taskId === command.taskId &&
+      JSON.stringify(previous.options?.mode === 'agent' ? previous.options.selectionIds : undefined) ===
+        JSON.stringify(command.selectionIds)
+    )
   const original = previous.options
-  return task.input === command.input && task.sessionId === command.sessionId &&
+  if (previous.entry.run.agent?.spec.mode === 'export') return false
+  if (command.options?.mode === 'agent' || original?.mode === 'agent') {
+    if (
+      original?.mode !== 'agent' ||
+      command.options?.mode !== 'agent' ||
+      original.patch !== command.options.patch ||
+      original.check !== command.options.check ||
+      original.deliverable !== command.options.deliverable ||
+      !!original.allowPartial !== !!command.options.allowPartial ||
+      JSON.stringify(original.selectionIds) !== JSON.stringify(command.options.selectionIds)
+    )
+      return false
+  }
+  return (
+    task.input === command.input &&
+    task.sessionId === command.sessionId &&
     original?.single === command.options?.single &&
     original?.initialPreferences?.model === command.options?.initialPreferences?.model &&
     original?.initialPreferences?.contextEnabled === command.options?.initialPreferences?.contextEnabled
+  )
 }

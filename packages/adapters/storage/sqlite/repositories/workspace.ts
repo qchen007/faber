@@ -124,6 +124,8 @@ export function applyChange(db: DatabaseSync, change: WorkspaceChange) {
       if (db.prepare(runs + " AND status IN ('queued','running')").get(id)) {
         throw new UserError('请等运行结束后再删除聊天。')
       }
+      if (db.prepare("SELECT 1 FROM action_calls WHERE state IN ('unknown','dispatchCommitted') AND operation='write' AND runId IN (" + runs + ')').get(id))
+        throw new UserError('请先核对未确认的文件写入。')
       db.prepare('DELETE FROM revisions WHERE runId IN (' + runs + ')').run(id)
       db.prepare('DELETE FROM events WHERE runId IN (' + runs + ')').run(id)
       db.prepare('DELETE FROM runs WHERE taskId IN (SELECT taskId FROM tasks WHERE sessionId=?)').run(id)

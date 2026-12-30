@@ -1,3 +1,7 @@
 export * from './ports'
 export * from './context'
 export * from './loop/turns/run-turn'
+export * from './ports/agent'
+export * from './context/assembly/select'
+export * from './context/budget/usage'
+export * from './loop/turns/advance'

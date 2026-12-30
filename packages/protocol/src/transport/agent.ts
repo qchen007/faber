@@ -6,13 +6,25 @@ import type { SettingsCommand, SettingsResponse } from '../settings'
 import type { ModelCommand, ModelResponse, ModelProgress } from '../models'
 import { protocolCommand, type ProtocolCommand } from '../commands/protocol-command'
 
+export const citationChannel = 'faber:verify-citation:v1'
+export const citationRequest = z.strictObject({
+  artifactId: z.uuid(),
+  revisionId: z.uuid(),
+  index: z.int().nonnegative(),
+})
+export const sourcesChannel = 'faber:select-sources:v1'
+export const pickedSources = z.array(z.strictObject({ id: z.uuid(), name: z.string().max(512) })).max(8)
 export const agentChannel = 'faber:agent:v1'
 export const linkChannel = 'faber:open-link:v1'
-export const externalLink = z.string().max(2048).regex(/^https?:\/\/[^\s\\]+$/i).refine(value => {
-  if (!URL.canParse(value)) return false
-  const url = new URL(value)
-  return !url.username && !url.password
-})
+export const externalLink = z
+  .string()
+  .max(2048)
+  .regex(/^https?:\/\/[^\s\\]+$/i)
+  .refine((value) => {
+    if (!URL.canParse(value)) return false
+    const url = new URL(value)
+    return !url.username && !url.password
+  })
 export const eventChannel = 'faber:events:v1'
 export const requestEnvelope = z.strictObject({ id: z.uuid(), command: protocolCommand })
 const suggestion = z.strictObject({ name: z.string(), description: z.string() })
@@ -37,6 +49,8 @@ export const response = z.discriminatedUnion('kind', [
 export type Response = z.infer<typeof response>
 export const responseEnvelope = z.strictObject({ id: z.uuid(), result: response })
 export interface AgentBridge {
+  verifyCitation?(params: z.infer<typeof citationRequest>): Promise<string>
+  selectSources?(sessionId: string): Promise<z.infer<typeof pickedSources>>
   openLink?(url: string): Promise<void>
   models?(command: ModelCommand): Promise<ModelResponse>
   onProgress?(listener: (value: ModelProgress) => void): () => void

@@ -23,8 +23,8 @@ export function DraftList({
           <span>
             {d.input.replace(/^\/(skill|plugin)\s+create\s+/, '')}
             <small>
-              {d.kind === 'skill' ? 'SKILL.md' : 'plugin.json'} · 版本 {d.version} ·{' '}
-              {new Date(d.createdAt).toLocaleString()}
+              {d.kind === 'document' ? '文档' : d.kind === 'skill' ? 'SKILL.md' : 'plugin.json'} · 版本{' '}
+              {d.version} · {new Date(d.createdAt).toLocaleString()}
             </small>
           </span>
           <RightOutlined />

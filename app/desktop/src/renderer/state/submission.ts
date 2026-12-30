@@ -1,6 +1,7 @@
 import { type createClient, RequestError, type StartOptions } from '@faber/sdk'
 
 export type Command = {
+  agent?: Extract<StartOptions, { mode: 'agent' }>
   input: string
   source: 'editor' | 'completion' | 'shortcut'
 }

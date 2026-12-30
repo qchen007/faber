@@ -1,5 +1,5 @@
 import { changedLines } from '@faber/artifacts'
-import { RequestError, type Revision } from '@faber/sdk'
+import { isActive, RequestError, type Revision } from '@faber/sdk'
 import { Button, Input, Modal, Select, Spin } from 'antd'
 import { useCallback, useEffect, useState } from 'react'
 import { client } from '../../state/client'
@@ -50,6 +50,26 @@ export function RevisionDialog({ artifactId, onClose, onSaved }: Props) {
   const diff = base && changedLines(base.content, text)
   const canClose = !saving && !dirty
 
+  const [exportStatus, setExportStatus] = useState('')
+  async function exportSelected() {
+    if (!current || dirty || saving) return
+    setSaving(true)
+    setExportStatus('请选择导出目标并确认')
+    try {
+      let { run } = await client.exportRevision(artifactId, current.revisionId)
+      while (isActive(run.status)) {
+        await new Promise((resolve) => setTimeout(resolve, 350))
+        run = (await client.read(run.runId)).run
+      }
+      setExportStatus(run.text)
+      onSaved()
+    } catch {
+      setExportStatus('导出结果未确认，请先核对目标文件。')
+    } finally {
+      setSaving(false)
+    }
+  }
+
   async function save() {
     if (!latest || !text.trim() || text === latest.content || saving || conflict) return
     setSaving(true)
@@ -80,7 +100,15 @@ export function RevisionDialog({ artifactId, onClose, onSaved }: Props) {
   return (
     <Modal
       open
-      title={current ? (current.kind === 'skill' ? 'SKILL.md' : 'plugin.json') : '草稿'}
+      title={
+        current
+          ? current.kind === 'document'
+            ? '文档草稿'
+            : current.kind === 'skill'
+              ? 'SKILL.md'
+              : 'plugin.json'
+          : '草稿'
+      }
       width={720}
       onCancel={onClose}
       closable={canClose}
@@ -90,6 +118,9 @@ export function RevisionDialog({ artifactId, onClose, onSaved }: Props) {
         <>
           <Button onClick={onClose} aria-label={dirty ? '放弃修改' : '关闭草稿'} disabled={saving}>
             {dirty ? '放弃修改' : '关闭'}
+          </Button>
+          <Button onClick={exportSelected} disabled={!current || saving || dirty}>
+            导出所选版本
           </Button>
           {conflict ? (
             <Button type="primary" loading={saving} onClick={compareLatest}>
@@ -108,6 +139,7 @@ export function RevisionDialog({ artifactId, onClose, onSaved }: Props) {
         </>
       }
     >
+      {exportStatus && <p role="status">{exportStatus}</p>}
       {error && (
         <p role="alert" className={styles.error}>
           {error}
@@ -140,6 +172,35 @@ export function RevisionDialog({ artifactId, onClose, onSaved }: Props) {
               setError('')
             }}
           />
+          {!!current.citations?.length && (
+            <div>
+              {current.citations.map((c, index) => (
+                <Button
+                  size="small"
+                  key={index}
+                  onClick={async () => {
+                    const text = await client.verifyCitation?.({
+                      artifactId,
+                      revisionId: current.revisionId,
+                      index,
+                    })
+                    if (text)
+                      Modal.info({
+                        title: '本地引用核对',
+                        content: (
+                          <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 360, overflow: 'auto' }}>
+                            {text}
+                          </pre>
+                        ),
+                      })
+                  }}
+                >
+                  {c.source}:{c.startLine}–{c.endLine}
+                  {c.review ? ' · 待复核' : ''}
+                </Button>
+              ))}
+            </div>
+          )}
           <Input.TextArea
             aria-label="草稿内容"
             value={text}
