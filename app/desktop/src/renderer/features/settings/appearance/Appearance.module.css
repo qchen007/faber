@@ -1,17 +1,19 @@
 .appearance {
   container-type: inline-size;
   min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
 }
 .appearance > section {
-  padding: 22px 2px;
-  border-bottom: 1px solid var(--edge);
-}
-.appearance > section:first-child {
-  padding-top: 4px;
+  padding: var(--panel-padding);
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--surface);
 }
 .appearance section h2 {
   margin: 0 0 14px;
-  font-size: 1.07rem;
+  font-size: 1.14rem;
 }
 .appearance small {
   display: block;
@@ -54,7 +56,7 @@
   display: flex;
   border: 1px solid var(--edge);
   border-radius: 11px;
-  height: clamp(70px, 14cqw, 108px);
+  height: clamp(70px, 13cqw, 108px);
   padding: 9% 11% 0;
   overflow: hidden;
   --day: #fcfcfe;
@@ -125,6 +127,9 @@
 .themes {
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 10px;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--edge);
+  margin-bottom: 18px;
 }
 .theme {
   display: flex;
@@ -274,9 +279,8 @@
 }
 .actions {
   justify-content: flex-end;
-  margin-top: 24px;
 }
-@container (max-width: 37rem) {
+@container (max-width: 40rem) {
   .themes {
     gap: 8px;
   }
@@ -287,7 +291,7 @@
     padding: 8px 0;
   }
 }
-@container (max-width: 32rem) {
+@container (max-width: 35rem) {
   .background {
     grid-template-columns: 1fr;
     gap: 12px;
@@ -309,7 +313,7 @@
     gap: 2px;
   }
 }
-@container (max-width: 19rem) {
+@container (max-width: 22rem) {
   .themes {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }

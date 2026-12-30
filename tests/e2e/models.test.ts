@@ -36,6 +36,7 @@ async function configure(page: Page, url: string) {
   await dialog.waitFor({ state: 'hidden' })
   await page.getByRole('combobox', { name: '默认对话模型' }).click()
   await page.getByRole('option', { name: /local-tiny/ }).click()
+  await page.getByRole('button', { name: '返回', exact: true }).click()
   await page.getByRole('button', { name: 'local-tiny', exact: true }).waitFor()
 }
 
@@ -141,6 +142,8 @@ test('从配置到授权、增量显示、取消与重启，密钥不进入配�
         await page.getByText(/模型列表接口可用/).waitFor()
         await page.getByRole('button', { name: '删除连接' }).click()
         await page.getByRole('dialog').getByRole('button', { name: '删除', exact: true }).click()
+        await page.getByRole('button', { name: '删除连接' }).waitFor({ state: 'hidden' })
+        await page.getByRole('button', { name: '返回', exact: true }).click()
         await page.getByText('本地命令模式', { exact: true }).waitFor()
         const directory = await app.evaluate(({ app }) => app.getPath('userData'))
         expect(readdirSync(join(directory, 'credentials'))).toEqual([])
@@ -173,12 +176,12 @@ test('手动添加推理模型，窄窗口可编辑参数并切回本地模式',
     await dialog.waitFor({ state: 'hidden' })
     await page.getByRole('combobox', { name: '默认对话模型' }).click()
     await page.getByRole('option', { name: /deepseek-reasoner/ }).click()
-    await page.getByRole('button', { name: 'deepseek-reasoner', exact: true }).waitFor()
+    await page.getByText('默认', { exact: true }).waitFor()
     await page.getByRole('switch', { name: '启用模型 deepseek-reasoner' }).click()
     await dialog.getByRole('button', { name: '确定' }).click()
+    await page.getByText('默认', { exact: true }).waitFor({ state: 'hidden' })
+    expect(await page.getByRole('tabpanel').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await page.getByRole('button', { name: '返回', exact: true }).click()
     await page.getByText('本地命令模式', { exact: true }).waitFor()
-    expect(await page.locator('main > section').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(
-      true,
-    )
   })
 })

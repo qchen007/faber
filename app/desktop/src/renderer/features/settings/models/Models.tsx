@@ -1,9 +1,9 @@
 import {
-  ApiOutlined,
   DeleteOutlined,
   EditOutlined,
   PlusOutlined,
   SafetyCertificateOutlined,
+  SearchOutlined,
   SyncOutlined,
 } from '@ant-design/icons'
 import {
@@ -176,6 +176,18 @@ export function Models({ controller }: { controller: ModelController }) {
     connections[0]
   const matches = (value: string) => value.toLowerCase().includes(query.trim().toLowerCase())
   const actions = c && { id: c.id, revision: c.revision }
+  const presets = providerIds.filter((id) => matches(providers[id].name))
+  const search = (
+    <Input
+      className={styles.search}
+      prefix={<SearchOutlined aria-hidden />}
+      aria-label="搜索服务商"
+      placeholder="搜索服务商"
+      allowClear
+      value={query}
+      onChange={(e) => setQuery(e.target.value)}
+    />
+  )
   return (
     <div className={styles.models}>
       {(error || catalog.warning) && (
@@ -192,6 +204,7 @@ export function Models({ controller }: { controller: ModelController }) {
       <DefaultModel controller={controller} />
       <div className={styles.bar}>
         <h2>服务商</h2>
+        {!c && search}
         <Button
           type="primary"
           icon={<PlusOutlined />}
@@ -201,15 +214,9 @@ export function Models({ controller }: { controller: ModelController }) {
           添加连接
         </Button>
       </div>
-      <div className={styles.columns}>
-        <div className={styles.providers}>
-          <Input
-            aria-label="搜索服务商"
-            placeholder="搜索服务商"
-            allowClear
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
+      <div className={c ? styles.columns : undefined}>
+        <div className={c ? styles.providers : styles.presets}>
+          {c && search}
           {connections
             .filter((item) => matches(item.name))
             .map((item) => (
@@ -224,21 +231,32 @@ export function Models({ controller }: { controller: ModelController }) {
                 <span>{item.name}</span>
               </button>
             ))}
-          <small>快速添加</small>
-          {providerIds
-            .filter((id) => matches(providers[id].name))
-            .map((id) => (
+          {c && <small>快速添加</small>}
+          {presets.map((id) => {
+            const preset = providers[id]
+            return (
               <button
                 type="button"
                 key={id}
                 className="plain"
+                aria-label={preset.name}
                 disabled={busy}
                 onClick={() => edit({ provider: id })}
               >
-                <PlusOutlined />
-                <span>{providers[id].name}</span>
+                <PlusOutlined aria-hidden />
+                <span>
+                  {preset.name}
+                  {!c && (
+                    <small>
+                      {id === 'custom'
+                        ? '兼容接口或本地服务'
+                        : preset.urls.map((url) => new URL(url).hostname).join(' · ')}
+                    </small>
+                  )}
+                </span>
               </button>
-            ))}
+            )
+          })}
         </div>
         {c && actions ? (
           <div className={styles.details}>
@@ -316,13 +334,12 @@ export function Models({ controller }: { controller: ModelController }) {
             </Button>
             <ModelList key={c.id} connection={c} controller={controller} />
           </div>
+        ) : !presets.length ? (
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有匹配的服务商" />
         ) : (
-          <div className={styles.empty}>
-            <ApiOutlined />
-            <h2>连接你的第一个模型</h2>
-            <p>选择服务商并保存连接，获取或手动添加模型，再将它设为默认对话模型。</p>
-            <small>没有配置模型时，仍可使用所有本地命令。</small>
-          </div>
+          <small className={styles.hint}>
+            选择服务商并保存连接后，可获取或手动添加模型。启用文本模型后即可设为默认对话模型。
+          </small>
         )}
       </div>
       {editing && (

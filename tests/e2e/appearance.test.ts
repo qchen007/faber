@@ -47,7 +47,7 @@ test('跟随系统切换颜色，自定义强调色可还原，纯色背景即�
       .poll(() => page.locator('main').evaluate((node) => getComputedStyle(node).backgroundColor))
       .toBe('rgb(32, 53, 73)')
     await page.getByRole('heading', { name: '背景', exact: true }).click()
-    await button('新聊天').click()
+    await button('返回').click()
     await page.getByRole('textbox', { name: '聊天输入框' }).waitFor()
     expect(await page.locator('main').evaluate((node) => getComputedStyle(node).backgroundColor)).toBe(
       'rgb(32, 53, 73)',
@@ -191,7 +191,7 @@ test('窄窗口与高缩放仍可编辑外观，快捷键可恢复缩放', async
     await button('恢复默认外观').scrollIntoViewIfNeeded()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
     expect(
-      await page.locator('main > section').evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
+      await page.getByRole('tabpanel').evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
     ).toBe(true)
     await page.keyboard.press('Control+0')
     await expect
