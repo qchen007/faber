@@ -44,6 +44,15 @@
   color: var(--muted);
   font-size: 0.93rem;
 }
+.tools .context {
+  margin: 0 auto 0 4px;
+  min-width: 0;
+  color: var(--muted);
+}
+.context > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .shortcuts {
   display: flex;
   flex-wrap: wrap;

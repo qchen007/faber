@@ -1,4 +1,4 @@
-import type { AgentBridge, ModelCommand, ProtocolCommand, Response, SettingsCommand, WorkspaceChange } from '@faber/protocol'
+import type { AgentBridge, ModelCommand, ProtocolCommand, Response, SettingsCommand, StartOptions, WorkspaceChange } from '@faber/protocol'
 
 export class RequestError extends Error {
   constructor(readonly code: string, message: string) {
@@ -15,6 +15,7 @@ export function createClient(bridge: AgentBridge) {
   }
 
   return {
+    openLink: bridge.openLink?.bind(bridge),
     onProgress: bridge.onProgress?.bind(bridge),
     async models(command: ModelCommand) {
       if (!bridge.models) throw new RequestError('UNAVAILABLE', '此窗口无法访问模型设置。')
@@ -34,8 +35,8 @@ export function createClient(bridge: AgentBridge) {
     search: async (query: string) => (await request({ type: 'search', query }, 'matches')).sessionIds,
     conversation: async (sessionId: string) => (await request({ type: 'conversation', sessionId }, 'history')).entries,
     history: async () => (await request({ type: 'history' }, 'history')).entries,
-    start: async (input: string, sessionId: string = crypto.randomUUID(), requestId: string = crypto.randomUUID()) =>
-      (await request({ type: 'start', input, sessionId, requestId }, 'entry')).entry,
+    start: async (input: string, sessionId: string = crypto.randomUUID(), requestId: string = crypto.randomUUID(), options?: StartOptions) =>
+      (await request({ type: 'start', input, sessionId, requestId, ...(options && { options }) }, 'entry')).entry,
     retry: async (taskId: string, requestId: string = crypto.randomUUID()) =>
       (await request({ type: 'retry', taskId, requestId }, 'entry')).entry,
     read: async (runId: string) => (await request({ type: 'read', runId }, 'entry')).entry,

@@ -1,6 +1,7 @@
 import {
   normalizeEndpoint,
   parameterError,
+  modelLimits,
   type ConnectionFields,
   type ModelDefinition,
 } from '@faber/runtime/domain'
@@ -18,14 +19,21 @@ export function headers(protocol: ConnectionFields['protocol'], key?: string) {
   return result
 }
 
-export function generationRequest(connection: ConnectionFields, model: ModelDefinition, input: string) {
+export type ModelPrompt = string | { input: string; history: { user: string; assistant: string }[] }
+
+export function generationRequest(connection: ConnectionFields, model: ModelDefinition, prompt: ModelPrompt) {
   const message = parameterError(connection, model)
   if (message) throw new ProviderError(message)
   const { protocol, providerId } = connection
   const endpoint = normalizeEndpoint(connection.baseUrl)
   const { parameters: p, modelId } = model
   const stream = model.capabilities.streaming && p.streaming !== false
-  const messages = [{ role: 'user', content: input }]
+  const { input, history } = typeof prompt === 'string' ? { input: prompt, history: [] } : prompt
+  const messages = history.flatMap(({ user, assistant }) => [
+    { role: 'user', content: user }, { role: 'assistant', content: assistant },
+  ])
+  messages.push({ role: 'user', content: input })
+  const { outputTokens } = modelLimits(model)
   const sampling = { temperature: p.temperature, top_p: p.topP }
   const penalties = { frequency_penalty: p.frequencyPenalty, presence_penalty: p.presencePenalty }
   const base = { model: modelId, stream, ...sampling }
@@ -39,8 +47,8 @@ export function generationRequest(connection: ConnectionFields, model: ModelDefi
       return payload('/responses', {
         ...base,
         store: false,
-        input,
-        max_output_tokens: p.maxOutputTokens,
+        input: messages,
+        max_output_tokens: outputTokens,
         reasoning: p.reasoningEffort ? { effort: p.reasoningEffort } : undefined,
       })
     case 'chat': {
@@ -52,7 +60,7 @@ export function generationRequest(connection: ConnectionFields, model: ModelDefi
         ...penalties,
         seed: p.seed,
         stop: p.stopSequences,
-        [completion ? 'max_completion_tokens' : 'max_tokens']: p.maxOutputTokens,
+        [completion ? 'max_completion_tokens' : 'max_tokens']: outputTokens,
         top_k: p.topK,
         repetition_penalty: p.repetitionPenalty,
         reasoning_effort: p.reasoningEffort,
@@ -69,7 +77,6 @@ export function generationRequest(connection: ConnectionFields, model: ModelDefi
           : p.thinkingMode === 'disabled'
             ? { type: 'disabled' }
             : undefined
-      const limit = Math.min(model.maxOutput ?? Infinity, model.contextWindow ?? Infinity)
       return payload('/messages', {
         ...base,
         messages,
@@ -77,7 +84,7 @@ export function generationRequest(connection: ConnectionFields, model: ModelDefi
         stop_sequences: p.stopSequences,
         thinking,
         output_config: p.reasoningEffort ? { effort: p.reasoningEffort } : undefined,
-        max_tokens: p.maxOutputTokens ?? Math.min(limit, Math.max(4096, (p.thinkingBudget ?? 0) + 1024)),
+        max_tokens: outputTokens,
       })
     }
     case 'gemini': {
@@ -88,10 +95,12 @@ export function generationRequest(connection: ConnectionFields, model: ModelDefi
           ? { thinkingBudget: p.thinkingMode === 'disabled' ? 0 : (p.thinkingBudget ?? -1) }
           : undefined
       return payload('/models/' + encodeURIComponent(modelId) + ':' + method, {
-        contents: [{ role: 'user', parts: [{ text: input }] }],
+        contents: messages.map(({ role, content }) => ({
+          role: role === 'assistant' ? 'model' : 'user', parts: [{ text: content }],
+        })),
         generationConfig: {
           temperature: p.temperature,
-          maxOutputTokens: p.maxOutputTokens,
+          maxOutputTokens: outputTokens,
           topP: p.topP,
           topK: p.topK,
           frequencyPenalty: p.frequencyPenalty,

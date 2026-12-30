@@ -1,0 +1,103 @@
+.body {
+  font: var(--contentSize) / 1.8 var(--contentFont);
+  overflow-wrap: anywhere;
+}
+.body :is(h1, h2, h3, h4, h5, h6) {
+  line-height: 1.45;
+  margin: 1em 0 0.45em;
+}
+.body h1 {
+  font-size: 1.5em;
+}
+.body h2 {
+  font-size: 1.3em;
+}
+.body :is(p, ul, ol, blockquote, .table, .block) {
+  margin: 0.75em 0;
+}
+.body > :first-child {
+  margin-top: 0;
+}
+.body > :last-child {
+  margin-bottom: 0;
+}
+.body :is(ul, ol) {
+  padding-left: 1.6em;
+}
+.body blockquote {
+  border-left: 3px solid var(--accent);
+  padding-left: 1em;
+  color: var(--muted);
+}
+.body :global(.plain) {
+  color: var(--accent);
+  text-decoration: underline;
+  font: inherit;
+  text-align: inherit;
+  overflow-wrap: anywhere;
+}
+.body :not(pre) > code {
+  padding: 2px 5px;
+  background: var(--codeBackground);
+  border-radius: 5px;
+}
+.table {
+  overflow-x: auto;
+}
+.table table {
+  border-collapse: collapse;
+}
+.table :is(th, td) {
+  border: 1px solid var(--edge);
+  padding: 5px 12px;
+  min-width: 5em;
+}
+.table th,
+.block {
+  background: var(--codeBackground);
+}
+.block {
+  border-radius: 10px;
+  border: 1px solid var(--edge);
+  overflow: hidden;
+}
+.block pre {
+  padding: 12px 16px;
+  margin: 0;
+  overflow: auto;
+  white-space: pre;
+}
+.short {
+  max-height: 28em;
+}
+.bar {
+  display: flex;
+  align-items: center;
+  padding: 6px 10px 6px 16px;
+  color: var(--muted);
+  font: var(--uiSize) var(--uiFont);
+  border-bottom: 1px solid var(--edge);
+}
+.bar > span {
+  margin-right: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.block :global(.hljs-keyword),
+.block :global(.hljs-title),
+.block :global(.hljs-tag) {
+  color: var(--accent);
+}
+.block :global(.hljs-string),
+.block :global(.hljs-attr) {
+  color: var(--success);
+}
+.block :global(.hljs-number),
+.block :global(.hljs-literal) {
+  color: var(--error);
+}
+.block :global(.hljs-comment) {
+  color: var(--muted);
+  font-style: italic;
+}

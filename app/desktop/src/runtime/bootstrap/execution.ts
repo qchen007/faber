@@ -1,12 +1,15 @@
-import { runTurn, type ModelProvider } from '@faber/kernel'
-import { RuntimeHost, type RunStore, type Infer, type ModelRef, type Run } from '@faber/runtime'
+import { buildContext, runTurn, type ModelProvider } from '@faber/kernel'
+import { RuntimeHost, maxHistoryTurns, maxPromptBytes, type RunStore, type Infer, type Executor, type Run } from '@faber/runtime'
 import { desktopCommands } from './commands'
 
-export function createDesktopHost(store: RunStore, model?: ModelProvider | ((run?: Run) => ModelProvider),
-  currentModel?: () => ModelRef | undefined) {
-  const infer: Infer | undefined = model ? (input, signal, run) =>
-    runTurn(input, typeof model === 'function' ? model(run) : model, signal) : undefined
+export function createDesktopHost(store: RunStore, model?: ModelProvider | ((run?: Run, sessionId?: string) => ModelProvider),
+  currentModel?: Executor['currentModel']) {
+  const infer: Infer | undefined = model ? (input, signal, run, prompt) =>
+    runTurn(input, typeof model === 'function' ? model(run, prompt?.sessionId) : model, signal, prompt?.history) : undefined
   const executor = desktopCommands(infer)
   executor.currentModel = currentModel
+  executor.planContext = (input, candidates, route) => buildContext(input, candidates, {
+    ...route, maxTurns: maxHistoryTurns, maxBytes: maxPromptBytes,
+  })
   return new RuntimeHost(store, executor)
 }

@@ -12,6 +12,8 @@
 | 4　统一样式 | [主题](./app/desktop/src/renderer/theme.ts)提供 Ant Design 和 CSS 共享颜色。[基础样式](./app/desktop/src/renderer/style.css)只保留公用规则，页面和组件使用 CSS Modules | [实际文字对比度、紧凑布局、折叠导航与阅读位置](./tests/e2e/layout.test.ts) |
 | 5　通用与外观 | [应用偏好](./app/desktop/src/renderer/state/use-settings.ts)跨页面生效。[外观](./app/desktop/src/renderer/theme/AppearanceProvider.tsx)同步 Ant Design 和根元素变量，主进程负责窗口缩放和背景图片 | [主题、字体、缩放、导入与重启](./tests/e2e/appearance.test.ts)、[存储与异常恢复](./tests/integration/settings/store.test.ts) |
 | 6　模型与聊天 | [模型页](./app/desktop/src/renderer/features/settings/models/)管理连接和参数。[临时进度](./app/desktop/src/renderer/state/use-progress.ts)按运行标识恢复，最终回复沿用原有的运行事件与会话读取 | [模型选择、授权、切换会话和取消](./tests/e2e/models.test.ts) |
+| 7　会话上下文 | [会话偏好](./app/desktop/src/renderer/state/use-chat-preferences.ts)解析当前模型，顶部切换只影响后续新请求。[上下文菜单](./app/desktop/src/renderer/features/chat/composer/ContextMenu.tsx)提供单次跳过、关闭、重置与最近预算信息 | [跨会话与重启](./tests/e2e/models.test.ts)、[重试和历史隔离](./tests/integration/runtime/context.test.ts) |
+| 8　消息展示 | [Markdown](./app/desktop/src/renderer/shared/markdown/Markdown.tsx)只展示模型流和成功回复。流式解析按 100 ms 合并，完成时立即显示原文渲染结果，超过 10 万字符时跳过高亮。外部链接由 Main 校验并确认 | [代码复制、表格和安全边界](./tests/e2e/models.test.ts)、[阅读位置](./tests/e2e/layout.test.ts) |
 
 ### 日常开发
 

@@ -6,6 +6,9 @@ import { expect, test } from 'vitest'
 const root = resolve('app/desktop/src/renderer')
 const packages = new Set([
   'react',
+  'react-markdown',
+  'remark-gfm',
+  'rehype-highlight',
   'react-dom/client',
   'antd',
   'antd/locale/zh_CN',

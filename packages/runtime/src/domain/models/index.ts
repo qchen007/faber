@@ -119,6 +119,7 @@ export const connectionView = connectionFields.extend({
   models: z.array(modelDefinition).max(2000),
   credential: z.enum(['none', 'saved', 'session', 'unavailable']),
   approved: z.boolean(),
+  historyApproved: z.boolean().optional(),
 })
 export type ModelConnection = z.infer<typeof connectionView>
 export const modelCatalog = z.strictObject({
@@ -129,7 +130,7 @@ export const modelCatalog = z.strictObject({
 })
 export type ModelCatalog = z.infer<typeof modelCatalog>
 
-// Only this immutable, non-secret reference belongs in a run or a worker message.
+// A run pins only this non-secret reference. Budget limits are sent separately to the worker.
 export const modelRef = z.strictObject({
   id: z.uuid(),
   connectionId: z.uuid(),
@@ -137,6 +138,22 @@ export const modelRef = z.strictObject({
   name,
 })
 export type ModelRef = z.infer<typeof modelRef>
+
+export const modelRoute = z.strictObject({
+  ref: modelRef,
+  contextWindow: z.int().positive(),
+  outputTokens: z.int().positive(),
+})
+export type ModelRoute = z.infer<typeof modelRoute>
+
+// The worker and the provider must reserve the same space, including thinking tokens.
+export function modelLimits(model: ModelDefinition) {
+  const contextWindow = model.contextWindow ?? 8192
+  const p = model.parameters
+  const automatic = Math.max(Math.min(4096, Math.floor(contextWindow / 2)), p.thinkingBudget ? p.thinkingBudget + 1024 : 1)
+  const outputTokens = p.maxOutputTokens ?? Math.min(model.maxOutput ?? Infinity, automatic)
+  return { contextWindow, outputTokens }
+}
 
 export function usable(connection: ModelConnection, model: ModelDefinition) {
   return (
@@ -149,9 +166,9 @@ export function usable(connection: ModelConnection, model: ModelDefinition) {
   )
 }
 
-export function selectedModel(catalog: ModelCatalog) {
+export function selectedModel(catalog: ModelCatalog, id = catalog.defaultId) {
   for (const connection of catalog.connections) {
-    const model = connection.models.find((m) => m.id === catalog.defaultId)
+    const model = connection.models.find((m) => m.id === id)
     if (model) return { connection, model, ready: usable(connection, model) }
   }
 }

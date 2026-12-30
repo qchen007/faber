@@ -4,8 +4,21 @@ import { inputText } from '../tasks/task'
 const name = z.string().trim().min(1).max(100)
 const projectId = z.uuid().nullable()
 export const project = z.strictObject({ id: z.uuid(), name })
+export const chatPreferences = z.strictObject({
+  model: z.union([z.enum(['default', 'local']), z.uuid()]),
+  contextEnabled: z.boolean(),
+})
+export type ChatPreferences = z.infer<typeof chatPreferences>
+export const defaultChatPreferences: ChatPreferences = { model: 'default', contextEnabled: true }
+export const startOptions = z.strictObject({
+  initialPreferences: chatPreferences.optional(),
+  single: z.literal(true).optional(),
+})
+export type StartOptions = z.infer<typeof startOptions>
 export const chat = z.strictObject({
   id: z.uuid(), title: name, projectId, pinned: z.boolean(), archived: z.boolean(), updatedAt: z.int(),
+  preferences: chatPreferences.optional(),
+  contextStartTaskId: z.uuid().optional(),
 })
 export const schedule = z.strictObject({
   id: z.uuid(), name, projectId, command: inputText.regex(/^\//),
@@ -25,6 +38,8 @@ export const workspaceChange = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('saveProject'), project }),
   z.strictObject({ type: z.literal('removeProject'), id: z.uuid() }),
   z.strictObject({ type: z.literal('createChat'), id: z.uuid(), projectId: z.uuid() }),
+  z.strictObject({ type: z.literal('configureChat'), id: z.uuid(), preferences: chatPreferences }),
+  z.strictObject({ type: z.literal('resetContext'), id: z.uuid() }),
   z.strictObject({ type: z.literal('updateChat'), id: z.uuid(), title: name.optional(),
     projectId: projectId.optional(), pinned: z.boolean().optional(), archived: z.boolean().optional() }),
   z.strictObject({ type: z.literal('deleteChat'), id: z.uuid() }),

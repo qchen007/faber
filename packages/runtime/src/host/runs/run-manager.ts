@@ -1,7 +1,8 @@
-import { transition, UserError, type Run, type Task } from '../../domain'
+import { transition, UserError, type Run, type StartOptions, type Task } from '../../domain'
+import { preparePrompt } from './context'
 import { firstRevision, preview, type Revision } from '@faber/artifacts'
 import { ActionError } from '@faber/actions'
-import type { Executor } from '../../ports/executor'
+import type { Executor, PromptHistory } from '../../ports/executor'
 import type { RunEvents } from '../../events'
 import type { RecordEntry, RunStore } from '../../ports/run-store'
 
@@ -15,19 +16,20 @@ export class RunManager {
     private readonly events: RunEvents,
   ) {}
 
-  enqueue(task: Task, requestId: string, operation: 'start' | 'retry', slot?: string) {
-    const previous = operation === 'retry' ? this.store.latest(task.taskId)?.run.model : undefined
-    const model = task.input.trimStart().startsWith('/') ? undefined : previous ?? this.executor.currentModel?.()
+  enqueue(task: Task, requestId: string, operation: 'start' | 'retry', slot?: string, options?: StartOptions) {
+    const previous = operation === 'retry' ? this.store.latest(task.taskId)?.run : undefined
+    const { model, context, history } = preparePrompt(this.store, this.executor, task, previous, options)
     const run: Run = {
       ...(model && { model }),
+      ...(context && { context }),
       runId: crypto.randomUUID(), taskId: task.taskId, status: 'queued',
       sequence: 1, text: '', updatedAt: Date.now(),
     }
     const entry = { task, run }
-    this.store.insert(entry, requestId, operation, slot)
+    this.store.insert(entry, requestId, operation, slot, options)
     this.events.publish(run)
     queueMicrotask(() => {
-      void this.execute(entry).catch(error => console.error('运行状态写入失败', error))
+      void this.execute(entry, { sessionId: task.sessionId, history }).catch(error => console.error('运行状态写入失败', error))
     })
     return entry
   }
@@ -57,7 +59,7 @@ export class RunManager {
     return next
   }
 
-  private async execute({ task, run }: RecordEntry) {
+  private async execute({ task, run }: RecordEntry, prompt: PromptHistory) {
     if (this.store.find(run.runId)?.run.status !== 'queued') return
     const running = transition(run, 'running')
     this.commit(running)
@@ -75,7 +77,7 @@ export class RunManager {
     let result: Run
     let initial: Revision | undefined
     try {
-      const output = await this.executor.execute(task.input, controller.signal, running)
+      const output = await this.executor.execute(task.input, controller.signal, running, prompt)
       if (controller.signal.aborted) return
       if (typeof output !== 'string') initial = firstRevision(run.runId, output)
       const text = typeof output === 'string' ? output : preview(output)

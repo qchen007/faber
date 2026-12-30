@@ -8,7 +8,7 @@ import {
   type ConnectionFields,
   type ProviderId,
 } from '@faber/runtime/domain'
-import { modelCommand, modelResponse } from '@faber/protocol'
+import { externalLink, inferenceRequest, modelCommand, modelResponse, protocolCommand } from '@faber/protocol'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -102,6 +102,42 @@ const cases = {
   custom: chat,
 }
 
+test.each(['custom', 'openai', 'anthropic', 'google'] as const)('%s 只接收按序的对话正文', id => {
+  const prompt = { input: '继续', history: [{ user: '问题', assistant: '回复', runId: 'private' }] }
+  const { body } = generationRequest(connection(id), createModel('demo'), prompt)
+  expect(body).not.toContain('private')
+  const data = JSON.parse(body)
+  if (id === 'google') {
+    expect(data.contents).toEqual([
+      { role: 'user', parts: [{ text: '问题' }] }, { role: 'model', parts: [{ text: '回复' }] },
+      { role: 'user', parts: [{ text: '继续' }] },
+    ])
+  } else {
+    expect(id === 'openai' ? data.input : data.messages).toEqual([
+      { role: 'user', content: '问题' }, { role: 'assistant', content: '回复' }, { role: 'user', content: '继续' },
+    ])
+    if (id === 'openai') expect(data.store).toBe(false)
+  }
+})
+
+test('窗口不能提供历史和角色，内部消息拒绝命令、伪造权限与超限材料', () => {
+  const id = crypto.randomUUID()
+  const history = [{ user: 'hi', assistant: 'ok' }]
+  const data = { kind: 'generate', runId: id, sessionId: id, input: '继续', history,
+    model: { id, connectionId: id, revision: 1, name: 'demo' } }
+  expect(inferenceRequest.safeParse(data).success).toBe(true)
+  expect(protocolCommand.safeParse({ type: 'start', sessionId: id, requestId: id, input: '继续', history }).success).toBe(false)
+  for (const patch of [
+    { approved: true }, { input: '/help' }, { history: [{ user: ' /version', assistant: 'hi' }] },
+    { history: [{ ...history[0], role: 'system' }] }, { history: Array(65).fill(history[0]) },
+    { history: [{ user: 'a', assistant: '好'.repeat(180000) }] },
+  ]) expect(inferenceRequest.safeParse({ ...data, ...patch }).success).toBe(false)
+  expect(externalLink.safeParse('https://example.com/page').success).toBe(true)
+  for (const link of ['javascript:alert(1)', 'file:///tmp', 'data:text/html,x', 'https://user@host', '//example.com']) {
+    expect(externalLink.safeParse(link).success).toBe(false)
+  }
+})
+
 test.each(Object.keys(cases) as ProviderId[])('%s 连接鉴权、分片 UTF-8 及非流式结果', async (id) => {
   const c = connection(id)
   const example = cases[id]
@@ -158,6 +194,7 @@ test('各协议映射思考、输出和高级参数，拒绝互斥或越界设�
   gemini.parameters = { reasoningEffort: 'low', topK: 20 }
   expect(JSON.parse(generationRequest(connection('google'), gemini, 'hi').body).generationConfig).toEqual({
     thinkingConfig: { thinkingLevel: 'LOW' },
+    maxOutputTokens: 4096,
     topK: 20,
   })
   const custom = createModel('local')

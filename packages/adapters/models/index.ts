@@ -4,7 +4,7 @@ import {
   type ConnectionFields,
   type ModelDefinition,
 } from '@faber/runtime/domain'
-import { generationRequest, headers, ProviderError } from './providers/remote/request'
+import { generationRequest, headers, ProviderError, type ModelPrompt } from './providers/remote/request'
 import { array, json, object, output } from './streaming'
 
 export { generationRequest, ProviderError }
@@ -62,7 +62,7 @@ export async function discover(connection: ConnectionFields, key?: string) {
 export async function* generate(
   connection: ConnectionFields,
   model: ModelDefinition,
-  input: string,
+  input: ModelPrompt,
   signal: AbortSignal,
   key?: string,
 ) {

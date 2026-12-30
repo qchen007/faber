@@ -1,4 +1,4 @@
-import type { Chat, Project, Schedule, WorkspaceChange } from '@faber/sdk'
+import type { Chat, ChatPreferences, Project, Schedule, WorkspaceChange } from '@faber/sdk'
 import { App } from 'antd'
 import { useCallback, useState } from 'react'
 import { client, explain } from './client'
@@ -53,6 +53,9 @@ export function useWorkspace() {
     saveProject: (project: Project) => change({ type: 'saveProject', project }),
     removeProject: (id: string) => change({ type: 'removeProject', id }),
     createChat: (projectId: string, id: string) => change({ type: 'createChat', projectId, id }),
+    configureChat: (id: string, preferences: ChatPreferences) =>
+      change({ type: 'configureChat', id, preferences }),
+    resetContext: (id: string) => change({ type: 'resetContext', id }),
     updateChat: (id: string, patch: Partial<Pick<Chat, 'projectId' | 'title' | 'pinned' | 'archived'>>) =>
       change({ type: 'updateChat', id, ...patch }),
     deleteChat: (id: string) => change({ type: 'deleteChat', id }),

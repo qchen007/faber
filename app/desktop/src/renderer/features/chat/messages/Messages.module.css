@@ -14,7 +14,7 @@
   width: var(--chat-width);
   margin: 0 auto 32px;
 }
-.messages p {
+.messages article > p {
   font: var(--contentSize) / 1.8 var(--contentFont);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -52,6 +52,13 @@
 }
 .error {
   color: var(--error);
+}
+.boundary {
+  margin-top: 24px;
+  border-top: 1px solid var(--edge);
+  padding-top: 12px;
+  color: var(--muted);
+  text-align: center;
 }
 .panel .jump {
   position: absolute;

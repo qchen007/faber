@@ -3,10 +3,23 @@ import { modelRef } from '../models'
 
 export const runStatus = z.enum(['queued', 'running', 'completed', 'failed', 'cancelled', 'interrupted'])
 export type RunStatus = z.infer<typeof runStatus>
+export const maxHistoryTurns = 64
+export const maxPromptBytes = 512 * 1024
+export const runContext = z.strictObject({
+  version: z.literal(1),
+  mode: z.enum(['history', 'single']),
+  afterTaskId: z.uuid().optional(),
+  sourceRunIds: z.array(z.uuid()).max(maxHistoryTurns),
+  estimatedTokens: z.int().positive(),
+  contextWindow: z.int().positive(),
+  truncated: z.boolean(),
+})
+export type RunContext = z.infer<typeof runContext>
 
 export const run = z.strictObject({
   runId: z.uuid(),
   model: modelRef.optional(),
+  context: runContext.optional(),
   taskId: z.uuid(),
   status: runStatus,
   text: z.string(),

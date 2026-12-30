@@ -119,7 +119,13 @@ export class RuntimeHost {
     } else {
       task = { taskId: crypto.randomUUID(), sessionId: command.sessionId, input: command.input, createdAt: Date.now() }
     }
-    const entry = this.manager.enqueue(task, command.requestId, command.type, slot)
-    return { kind: 'entry', entry }
+    try {
+      const entry = this.manager.enqueue(task, command.requestId, command.type, slot,
+        command.type === 'start' ? command.options : undefined)
+      return { kind: 'entry', entry }
+    } catch (error) {
+      if (error instanceof UserError) return { kind: 'error', code: 'CONFLICT', message: error.message }
+      throw error
+    }
   }
 }

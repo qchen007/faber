@@ -5,7 +5,7 @@ import { handleRequest } from './gateway'
 import { WorkerModels } from './gateway/models'
 
 const models = new WorkerModels(request => process.parentPort.postMessage({ inference: request }))
-const host = createDesktopHost(openStore(process.argv[2]), run => models.forRun(run), () => models.selected)
+const host = createDesktopHost(openStore(process.argv[2]), models.forRun.bind(models), models.resolve.bind(models))
 host.subscribe(event => process.parentPort.postMessage({ event }))
 
 process.parentPort.on('message', ({ data }) => {

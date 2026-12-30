@@ -1,3 +1,5 @@
+import type { Prompt } from '../context'
+
 export interface ModelProvider {
-  generate(input: string, signal: AbortSignal): AsyncIterable<string>
+  generate(prompt: Prompt, signal: AbortSignal): AsyncIterable<string>
 }

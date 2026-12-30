@@ -14,7 +14,10 @@ export function clearAccepted(inputs: Inputs, request: Submission) {
 
 export function useChatInputs() {
   const [inputs, setInputs] = useState<Inputs>({})
+  const [single, setSingle] = useState<Record<string, boolean>>({})
   return {
+    single,
+    onlyOnce: (id: string, value: boolean) => setSingle((old) => ({ ...old, [id]: value })),
     read: (id: string) => inputs[id] ?? { text: '', version: 0 },
     prepare(sessionId: string, { source, input }: Command): Submission {
       return source === 'shortcut'
@@ -22,6 +25,9 @@ export function useChatInputs() {
         : { sessionId, input, source, editVersion: inputs[sessionId]?.version ?? 0 }
     },
     change: (id: string, text: string) => setInputs((previous) => edit(previous, id, text)),
-    accept: (request: Submission) => setInputs((previous) => clearAccepted(previous, request)),
+    accept: (request: Submission) => {
+      setInputs((previous) => clearAccepted(previous, request))
+      if (request.options?.single) setSingle((old) => ({ ...old, [request.sessionId]: false }))
+    },
   }
 }

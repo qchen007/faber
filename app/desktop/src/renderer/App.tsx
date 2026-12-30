@@ -16,6 +16,7 @@ import { Mark } from './shared/Brand'
 import { Header } from './shell/Header'
 import { type Route, Sidebar } from './shell/Sidebar'
 import { useChatSearch } from './shell/use-chat-search'
+import { useChatPreferences } from './state/use-chat-preferences'
 import { useModels } from './state/use-models'
 import { useRuntime } from './state/use-runtime'
 import type { SettingsController } from './state/use-settings'
@@ -26,10 +27,8 @@ export function App({ settings }: { settings: SettingsController }) {
   const [route, navigate] = useState<Route>({ page: 'chat' })
   const [section, setSection] = useState<SettingsSection>()
   const models = useModels(section === 'models')
-  const available = !!models.selected?.ready
-  const runtime = useRuntime(inputs.accept, available)
-  const { active, workspace, commands, ready, offline, persistent, turns, loading, canSend, pending } =
-    runtime
+  const runtime = useRuntime(inputs.accept)
+  const { active, workspace, commands, ready, offline, persistent, turns, loading, pending } = runtime
   const { projects, visible, archived, drafts, schedules } = workspace
   const { searching, openSearch, closeSearch } = useChatSearch()
   const [collapsed, setCollapsed] = useState(false)
@@ -37,6 +36,12 @@ export function App({ settings }: { settings: SettingsController }) {
   const { enterToSend } = settings.value
   const { page } = route
   const chat = workspace.chats.find((c) => c.id === active)
+  const session = useChatPreferences(active, chat, models.catalog, runtime.configureChat)
+  const { preferences, selected, unavailable } = session
+  const available = !!selected?.ready
+  const canSend = runtime.canSend && !session.saving && (commands.length > 0 || available)
+  const single = !!inputs.single[active] && preferences.contextEnabled
+  const lastContext = turns.findLast((entry) => entry.run.context)?.run.context
   const schedule = workspace.scheduleById.get(active)
   const project = projects.find(
     (p) => p.id === (route.page === 'project' ? route.projectId : chat?.projectId),
@@ -122,7 +127,11 @@ export function App({ settings }: { settings: SettingsController }) {
             {...{ collapsed, project, offline, ready }}
             schedule={!!schedule}
             hasCommands={!!commands.length}
-            modelName={models.selected?.model.displayName}
+            modelName={selected?.model.displayName ?? (unavailable ? '模型不可用' : undefined)}
+            catalog={models.catalog}
+            choice={preferences.model}
+            changing={session.saving || !runtime.canSubmit || loading}
+            onModel={(model) => void session.update({ model })}
             modelReady={available}
             onModels={() => setSection('models')}
             title={page === 'chat' ? (chat?.title ?? '新聊天') : undefined}
@@ -182,15 +191,30 @@ export function App({ settings }: { settings: SettingsController }) {
                       {schedule
                         ? '任务执行后，记录会显示在这里。'
                         : available
-                          ? '模型仅接收本次输入。输入 / 浏览本地命令。'
+                          ? preferences.contextEnabled
+                            ? '可在授权后使用本会话历史。输入 / 浏览本地命令。'
+                            : '仅发送当前消息。输入 / 浏览本地命令。'
                           : '创建技能、起草插件，或输入 / 浏览本地命令。'}
                     </p>
                   </div>
                 ) : (
                   <Messages
+                    key={`messages-${active}`}
                     turns={turns}
+                    contextStartTaskId={chat?.contextStartTaskId}
                     progress={runtime.progress}
                     canRetry={canSend}
+                    onResend={
+                      available
+                        ? (input) =>
+                            void runtime.submit({
+                              source: 'shortcut',
+                              input,
+                              sessionId: active,
+                              options: session.options(single),
+                            })
+                        : undefined
+                    }
                     onRetry={runtime.retry}
                     onCancel={runtime.cancel}
                     onOpenDraft={setArtifact}
@@ -200,12 +224,28 @@ export function App({ settings }: { settings: SettingsController }) {
                   <Composer
                     key={active}
                     modelReady={available}
-                    modelUnavailable={!!models.selected && !available}
+                    modelUnavailable={unavailable}
+                    context={{
+                      enabled: preferences.contextEnabled,
+                      single,
+                      last: lastContext?.afterTaskId === chat?.contextStartTaskId ? lastContext : undefined,
+                      onSingle: (value) => inputs.onlyOnce(active, value),
+                      onEnabled: (value) => {
+                        inputs.onlyOnce(active, false)
+                        void session.update({ contextEnabled: value })
+                      },
+                      onReset: () => runtime.resetContext(active),
+                    }}
                     {...{ commands, empty, enterToSend, canSend }}
                     input={input.text}
                     isSubmitting={sending?.sessionId === active && sending.source !== 'retry'}
                     onChange={(text) => inputs.change(active, text)}
-                    onSubmit={(command) => runtime.submit(inputs.prepare(active, command))}
+                    onSubmit={(command) =>
+                      runtime.submit({
+                        ...inputs.prepare(active, command),
+                        options: session.options(single && !command.input.startsWith('/')),
+                      })
+                    }
                   />
                 )}
               </>

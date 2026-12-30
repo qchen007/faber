@@ -61,6 +61,9 @@ export function launchRuntime(models: ModelService) {
         function finish(result: Response) {
           clearTimeout(timer)
           pending.delete(id)
+          if (result.kind === 'workspace' && command.type === 'workspace' && command.change?.type === 'deleteChat') {
+            models.forget(command.change.id)
+          }
           resolve(result)
         }
         pending.set(id, finish)

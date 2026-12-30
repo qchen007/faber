@@ -6,20 +6,23 @@ export interface OutboundTarget {
   model: string
   url: string
   approved: boolean
+  historyTurns: number
+  estimatedTokens?: number
 }
 
-// Only the current plain-text submission is eligible. The caller re-resolves
-// the pinned connection revision after any asynchronous approval or vault read.
+// Approval applies to exactly the material class chosen by the trusted caller.
 export async function authorizeChat(
-  input: string,
+  prompt: { input: string; history: { user: string; assistant: string }[] },
   signal: AbortSignal,
   target: OutboundTarget,
   decide: (target: OutboundTarget) => Promise<Decision>,
   remember: () => Promise<void>,
 ) {
   signal.throwIfAborted()
-  if (!input.trim() || input.trimStart().startsWith('/') || input.length > 4000) {
-    throw new ActionError('仅允许发送当前输入的聊天文本。')
+  const ordinary = (input: string) => input.trim() && !input.trimStart().startsWith('/') && input.length <= 4000
+  if (!ordinary(prompt.input) || prompt.history.length !== target.historyTurns ||
+    prompt.history.some(turn => !ordinary(turn.user) || !turn.assistant.trim())) {
+    throw new ActionError('仅允许发送普通聊天文本和已授权的历史对话。')
   }
   const choice = target.approved ? 'once' : await decide(target)
   signal.throwIfAborted()

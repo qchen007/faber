@@ -1,11 +1,12 @@
 import { inferenceReply, type InferenceRequest, type InferenceReply } from '@faber/protocol'
-import { UserError, type ModelRef, type Run } from '@faber/runtime'
-import type { ModelProvider } from '@faber/kernel'
+import { UserError, type ModelRoute, type Run } from '@faber/runtime'
+import type { ModelProvider, Prompt } from '@faber/kernel'
 
 type Part = Exclude<InferenceReply, { kind: 'selection' }>
 
 export class WorkerModels {
-  selected?: ModelRef
+  private routes = new Map<string, ModelRoute>()
+  private defaultId?: string
   private active = new Map<string, (part: Part) => void>()
   constructor(private send: (request: InferenceRequest) => void) {}
 
@@ -13,16 +14,22 @@ export class WorkerModels {
     const result = inferenceReply.safeParse(data)
     if (!result.success) return
     const value = result.data
-    if (value.kind === 'selection') this.selected = value.model
-    else this.active.get(value.runId)?.(value)
+    if (value.kind === 'selection') {
+      this.routes = new Map(value.routes.map(route => [route.ref.id, route]))
+      this.defaultId = value.defaultId ?? undefined
+    } else this.active.get(value.runId)?.(value)
   }
 
-  forRun(run?: Run): ModelProvider {
-    return { generate: (input, signal) => this.stream(run, input, signal) }
+  resolve(choice: string) {
+    return this.routes.get(choice === 'default' ? this.defaultId ?? '' : choice)
   }
 
-  private async *stream(run: Run | undefined, input: string, signal: AbortSignal) {
-    if (!run?.model) throw new UserError('尚未配置可用模型。请前往设置 → 模型，或输入 /help 使用本地命令。')
+  forRun(run?: Run, sessionId?: string): ModelProvider {
+    return { generate: (prompt, signal) => this.stream(run, sessionId, prompt, signal) }
+  }
+
+  private async *stream(run: Run | undefined, sessionId: string | undefined, prompt: Prompt, signal: AbortSignal) {
+    if (!run?.model || !sessionId) throw new UserError('尚未配置可用模型。请前往设置 → 模型，或输入 /help 使用本地命令。')
     const { runId, model } = run
     const queue: Part[] = []
     let wake: (() => void) | undefined
@@ -37,7 +44,7 @@ export class WorkerModels {
     signal.addEventListener('abort', abort, { once: true })
     try {
       signal.throwIfAborted()
-      this.send({ kind: 'generate', runId, model, input })
+      this.send({ kind: 'generate', runId, model, sessionId, ...prompt, estimatedTokens: run.context?.estimatedTokens })
       for (;;) {
         if (!queue.length)
           await new Promise<void>((resolve) => {

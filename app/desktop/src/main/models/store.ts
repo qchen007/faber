@@ -8,6 +8,7 @@ import {
   createModel,
   modelCatalog,
   modelDefinition,
+  modelLimits,
   normalizeEndpoint,
   parameterError,
   providers,
@@ -114,6 +115,17 @@ export class ModelsStore {
       connectionId: connection.id,
       revision: connection.revision,
       name: model.displayName,
+    }
+  }
+
+  routes() {
+    const catalog = this.view()
+    return {
+      defaultId: catalog.defaultId,
+      routes: catalog.connections.flatMap(c => c.models.filter(m => usable(c, m)).map(m => ({
+        ref: { id: m.id, connectionId: c.id, revision: c.revision, name: m.displayName },
+        ...modelLimits(m),
+      }))),
     }
   }
 

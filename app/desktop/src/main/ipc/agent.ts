@@ -1,5 +1,5 @@
-import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
-import { agentChannel, eventChannel, protocolCommand } from '@faber/protocol'
+import { dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { agentChannel, eventChannel, externalLink, linkChannel, protocolCommand } from '@faber/protocol'
 import type { launchRuntime } from '../processes/runtime'
 
 export function verifyWindow(event: IpcMainInvokeEvent, window: BrowserWindow, url: string) {
@@ -11,6 +11,15 @@ export function verifyWindow(event: IpcMainInvokeEvent, window: BrowserWindow, u
 }
 
 export function bindAgent(window: BrowserWindow, url: string, runtime: ReturnType<typeof launchRuntime>) {
+  ipcMain.handle(linkChannel, async (event, payload: unknown) => {
+    verifyWindow(event, window, url)
+    const href = new URL(externalLink.parse(payload)).href
+    const { response } = await dialog.showMessageBox(window, {
+      type: 'question', message: '在系统浏览器中打开外部链接？', detail: href,
+      buttons: ['取消', '打开'], cancelId: 0, defaultId: 0, noLink: true,
+    })
+    if (response === 1 && !window.isDestroyed()) await shell.openExternal(href)
+  })
   ipcMain.handle(agentChannel, (event, payload: unknown) => {
     verifyWindow(event, window, url)
     return runtime.request(protocolCommand.parse(payload))
@@ -23,5 +32,6 @@ export function bindAgent(window: BrowserWindow, url: string, runtime: ReturnTyp
   window.once('closed', () => {
     unsubscribe()
     ipcMain.removeHandler(agentChannel)
+    ipcMain.removeHandler(linkChannel)
   })
 }

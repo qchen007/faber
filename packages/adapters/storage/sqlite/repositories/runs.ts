@@ -1,16 +1,17 @@
 import { DatabaseSync } from 'node:sqlite'
-import { task, run, type Run, type WorkspaceChange } from '@faber/runtime/domain'
+import { task, run, startOptions, UserError, type Run, type StartOptions, type WorkspaceChange } from '@faber/runtime/domain'
 import type { RecordEntry, RunStore } from '@faber/runtime'
 import type { Revision } from '@faber/artifacts'
 import { insertRevision, readRevisions } from './revisions'
 import { revisionSchema } from '../migrations/revisions'
-import { applyChange, readWorkspace, searchChats, schedules } from './workspace'
+import { applyChange, hasActivePrompt, readPreferences, readWorkspace, savePreferences, searchChats, schedules } from './workspace'
 import { workspaceSchema } from '../migrations/workspace'
 import { initialSchema } from '../migrations/initial'
 import { appendEvent, readEvents } from './events'
 
-const query = `SELECT r.*, t.sessionId, t.input, t.createdAt, a.artifactId, m.selection
+const query = `SELECT r.*, t.sessionId, t.input, t.createdAt, a.artifactId, m.selection, x.snapshot, x.options
   FROM runs r JOIN tasks t USING(taskId)
+  LEFT JOIN run_contexts x ON x.runId = r.runId
   LEFT JOIN run_models m ON m.runId = r.runId
   LEFT JOIN revisions a ON a.runId = r.runId AND a.version = 1`
 
@@ -20,6 +21,7 @@ function decode(row: Record<string, unknown>): RecordEntry {
     ...(row.artifactId ? { artifactId: String(row.artifactId) } : {}),
     task: task.parse({ taskId, sessionId, input, createdAt }),
     run: run.parse({ taskId, runId, status, text, sequence, updatedAt,
+      ...(row.snapshot ? { context: JSON.parse(String(row.snapshot)) } : {}),
       ...(row.selection ? { model: JSON.parse(String(row.selection)) } : {}) }),
   }
 }
@@ -76,16 +78,44 @@ export class SqliteRunStore implements RunStore {
     return this.db.prepare(query + ' WHERE t.sessionId=? ORDER BY r.rowid').all(sessionId).map(decode)
   }
 
-  insert({ task, run }: RecordEntry, requestId: string, operation: 'start' | 'retry', slot?: string) {
+  chatState(sessionId: string) {
+    const row = this.db.prepare(`SELECT preferences, contextStartTaskId FROM chats c
+      LEFT JOIN chat_settings s ON s.sessionId=c.id WHERE c.id=?`).get(sessionId)
+    return row && readPreferences(row)
+  }
+
+  hasActivePrompt(sessionId: string) { return hasActivePrompt(this.db, sessionId) }
+
+  // Newest tasks first. A later retry updates its original turn, never its position.
+  *contextTurns(sessionId: string, afterTaskId?: string) {
+    const boundary = afterTaskId && this.db.prepare('SELECT rowid FROM tasks WHERE taskId=? AND sessionId=?')
+      .get(afterTaskId, sessionId)
+    if (afterTaskId && !boundary) throw new UserError('上下文起点已失效，请重置上下文。')
+    const rows = this.db.prepare(`SELECT t.input, r.runId, r.text FROM tasks t
+      JOIN runs r ON r.rowid=(
+        SELECT x.rowid FROM runs x JOIN run_models m ON m.runId=x.runId
+        WHERE x.taskId=t.taskId AND x.status='completed' AND length(x.text)>0
+        ORDER BY x.rowid DESC LIMIT 1
+      )
+      WHERE t.sessionId=? AND t.rowid>? AND substr(t.input,1,1)<>'/'
+      ORDER BY t.rowid DESC`).iterate(sessionId, boundary ? Number(boundary.rowid) : 0)
+    for (const row of rows) {
+      yield { runId: String(row.runId), user: String(row.input), assistant: String(row.text) }
+    }
+  }
+
+  insert({ task, run }: RecordEntry, requestId: string, operation: 'start' | 'retry', slot?: string, options?: StartOptions) {
     this.commit(run, () => {
       if (slot) {
         const claimed = this.db.prepare(`UPDATE schedules SET lastSlot=? WHERE id=? AND enabled=1
           AND (lastSlot IS NULL OR lastSlot < ?)`).run(slot, task.sessionId, slot)
         if (!claimed.changes) throw new Error('本次定时已处理')
       }
+      if (options?.initialPreferences && this.chatState(task.sessionId)) throw new UserError('会话已存在，请刷新后再发送。')
       this.db.prepare(`INSERT INTO chats(id, title, updatedAt) VALUES (?, substr(?,1,50), ?)
         ON CONFLICT(id) DO UPDATE SET title=coalesce(chats.title, excluded.title), updatedAt=excluded.updatedAt`)
         .run(task.sessionId, task.input, run.updatedAt)
+      if (options?.initialPreferences) savePreferences(this.db, task.sessionId, options.initialPreferences)
       if (operation === 'start') {
         this.db.prepare('INSERT INTO tasks (taskId, sessionId, input, createdAt) VALUES (?, ?, ?, ?)')
           .run(task.taskId, task.sessionId, task.input, task.createdAt)
@@ -95,6 +125,8 @@ export class SqliteRunStore implements RunStore {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(run.runId, task.taskId, requestId, operation, run.status, run.text, run.sequence, run.updatedAt)
       if (run.model) this.db.prepare('INSERT INTO run_models VALUES (?, ?)').run(run.runId, JSON.stringify(run.model))
+      if (run.context || options) this.db.prepare('INSERT INTO run_contexts(runId, snapshot, options) VALUES (?, ?, ?)')
+        .run(run.runId, run.context ? JSON.stringify(run.context) : null, options ? JSON.stringify(options) : null)
     })
   }
 
@@ -133,7 +165,8 @@ export class SqliteRunStore implements RunStore {
 
   byRequest(requestId: string) {
     const row = this.db.prepare(query + ' WHERE r.requestId = ?').get(requestId)
-    return row && { entry: decode(row), operation: String(row.operation) }
+    return row && { entry: decode(row), operation: String(row.operation),
+      ...(row.options ? { options: startOptions.parse(JSON.parse(String(row.options))) } : {}) }
   }
 
   latest(taskId: string) {

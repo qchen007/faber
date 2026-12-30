@@ -7,6 +7,12 @@ import type { ModelCommand, ModelResponse, ModelProgress } from '../models'
 import { protocolCommand, type ProtocolCommand } from '../commands/protocol-command'
 
 export const agentChannel = 'faber:agent:v1'
+export const linkChannel = 'faber:open-link:v1'
+export const externalLink = z.string().max(2048).regex(/^https?:\/\/[^\s\\]+$/i).refine(value => {
+  if (!URL.canParse(value)) return false
+  const url = new URL(value)
+  return !url.username && !url.password
+})
 export const eventChannel = 'faber:events:v1'
 export const requestEnvelope = z.strictObject({ id: z.uuid(), command: protocolCommand })
 const suggestion = z.strictObject({ name: z.string(), description: z.string() })
@@ -31,6 +37,7 @@ export const response = z.discriminatedUnion('kind', [
 export type Response = z.infer<typeof response>
 export const responseEnvelope = z.strictObject({ id: z.uuid(), result: response })
 export interface AgentBridge {
+  openLink?(url: string): Promise<void>
   models?(command: ModelCommand): Promise<ModelResponse>
   onProgress?(listener: (value: ModelProgress) => void): () => void
   settings?(command: SettingsCommand): Promise<SettingsResponse>

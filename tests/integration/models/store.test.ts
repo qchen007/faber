@@ -9,6 +9,7 @@ import { createDesktopHost } from '@desktop/runtime/bootstrap/execution'
 import { SqliteRunStore } from '@faber/adapters/storage'
 import { createModel, type ConnectionFields, type ModelCommand, type ModelDefinition } from '@faber/protocol'
 import { createClient } from '@faber/sdk'
+import type { Decision, OutboundTarget } from '@faber/actions'
 
 function setup(encrypted = true) {
   const dir = mkdtempSync(join(tmpdir(), 'faber-models-'))
@@ -56,6 +57,71 @@ function setup(encrypted = true) {
   return { dir, store, vault, fields, values, apply, configure, save }
 }
 afterEach(() => vi.unstubAllGlobals())
+
+test('旧连接授权只覆盖单条消息，历史授权按会话、连接版本隔离，撤销和重启后失效', async () => {
+  const { store, configure, fields, save } = setup()
+  const definition = await configure()
+  await store.remember(store.selection()!)
+  const fetch = vi.fn(async () => Response.json({ choices: [{ message: { content: 'done' } }] }))
+  vi.stubGlobal('fetch', fetch)
+  const decide = vi.fn<(target: OutboundTarget) => Promise<Decision>>().mockResolvedValue('deny')
+  const service = new ModelService(store, decide)
+  const id = crypto.randomUUID()
+  const turns = [{ user: '原问题', assistant: '原回答' }]
+  const send = (sessionId = id, history = turns, target = service) => target.handle({
+    kind: 'generate', runId: crypto.randomUUID(), sessionId, input: '继续', history, estimatedTokens: 30,
+    model: store.selection()!,
+  }, vi.fn())
+  await send(id, [])
+  expect(decide).not.toHaveBeenCalled()
+  await send()
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(decide).toHaveBeenCalledWith(expect.objectContaining({ historyTurns: 1, estimatedTokens: 30, approved: false }))
+  decide.mockResolvedValueOnce('remember')
+  await send()
+  await send()
+  expect(fetch).toHaveBeenCalledTimes(3)
+  expect(await service.request({ type: 'list' })).toMatchObject({ catalog: { connections: [{ historyApproved: true }] } })
+  await send(crypto.randomUUID())
+  await send(id, turns, new ModelService(store, decide))
+  expect(fetch).toHaveBeenCalledTimes(3)
+  await save({ ...definition, parameters: { temperature: 0.7 } })
+  await send()
+  expect(fetch).toHaveBeenCalledTimes(3)
+  decide.mockResolvedValueOnce('remember')
+  await send()
+  await service.request({ type: 'revoke', id: fields.id, revision: store.selection()!.revision })
+  await send()
+  expect(fetch).toHaveBeenCalledTimes(4)
+})
+
+test('切换连接后必须重新授权，删除会话失效，临时许可不复用', async () => {
+  const { store, configure, fields, apply } = setup()
+  await configure()
+  const other = { ...fields, id: crypto.randomUUID(), name: '第二个连接', baseUrl: 'https://other.example/v1' }
+  await apply({ type: 'saveConnection', connection: other, revision: 0, key: 'second-key' })
+  const model = createModel('demo')
+  await apply({ type: 'saveModel', id: other.id, model, revision: 1 })
+  const fetch = vi.fn(async () => Response.json({ choices: [{ message: { content: 'done' } }] }))
+  vi.stubGlobal('fetch', fetch)
+  const decide = vi.fn<() => Promise<Decision>>().mockResolvedValue('deny')
+    .mockResolvedValueOnce('remember').mockResolvedValueOnce('once')
+  const service = new ModelService(store, decide)
+  const sessionId = crypto.randomUUID()
+  const send = () => service.handle({
+    kind: 'generate', runId: crypto.randomUUID(), sessionId, input: '继续', estimatedTokens: 32,
+    history: [{user:'a',assistant:'b'}], model: store.selection()!,
+  }, vi.fn())
+  await send()
+  await apply({ type: 'setDefault', modelId: model.id })
+  await send()
+  await send()
+  expect(fetch).toHaveBeenCalledTimes(2)
+  service.forget(sessionId)
+  await apply({ type: 'setDefault', modelId: store.view().connections[0]!.models[0]!.id })
+  await send()
+  expect(fetch).toHaveBeenCalledTimes(2)
+})
 
 test('已保存凭据不回显，禁止跨地址复用，变更目标清空模型与授权', async () => {
   const { store, dir, fields, values, apply, configure } = setup()
@@ -124,9 +190,10 @@ test('批准等待期间取消或更换凭据，派发前重新检查，不发�
   const reply = vi.fn()
   const model = store.selection()!
   const first = crypto.randomUUID()
-  const a = service.handle({ kind: 'generate', runId: first, model, input: 'test' }, reply)
+  const prompt = { sessionId: crypto.randomUUID(), input: 'test', history: [] }
+  const a = service.handle({ kind: 'generate', runId: first, model, ...prompt }, reply)
   service.clear(first)
-  const b = service.handle({ kind: 'generate', runId: crypto.randomUUID(), model, input: 'test' }, reply)
+  const b = service.handle({ kind: 'generate', runId: crypto.randomUUID(), model, ...prompt }, reply)
   await apply({ type: 'saveConnection', connection: fields, revision: 2, key: 'updated' })
   allow('once')
   await Promise.all([a, b])
@@ -158,8 +225,8 @@ test('重复请求和终态写入故障只生成一次，重试仍绑定原始�
   }
   const host = createDesktopHost(
     db,
-    (run) => proxy.forRun(run),
-    () => proxy.selected,
+    proxy.forRun.bind(proxy),
+    proxy.resolve.bind(proxy),
   )
   const client = createClient({ request: async (cmd) => host.request(cmd) })
   const id = crypto.randomUUID(),

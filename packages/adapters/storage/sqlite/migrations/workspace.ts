@@ -6,6 +6,14 @@ export const workspaceSchema = `
     id TEXT PRIMARY KEY, title TEXT, projectId TEXT REFERENCES projects(id) ON DELETE SET NULL,
     pinned INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0, updatedAt INTEGER NOT NULL
   ) STRICT;
+  CREATE TABLE IF NOT EXISTS chat_settings (
+    sessionId TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
+    preferences TEXT, contextStartTaskId TEXT, updatedAt INTEGER NOT NULL
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS run_contexts (
+    runId TEXT PRIMARY KEY REFERENCES runs(runId) ON DELETE CASCADE,
+    snapshot TEXT, options TEXT
+  ) STRICT;
   CREATE TABLE IF NOT EXISTS schedules (
     id TEXT PRIMARY KEY REFERENCES chats(id), name TEXT NOT NULL, command TEXT NOT NULL,
     frequency TEXT NOT NULL, weekday INTEGER NOT NULL, time TEXT NOT NULL, enabled INTEGER NOT NULL,

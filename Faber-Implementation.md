@@ -2,7 +2,7 @@
 
 **本轮基线**　从 [6243220](https://github.com/qchen007/faber/commit/6243220fadb6cee2eb6d2dbbcda3a27792828c01) 的运行框架出发，以下状态已按聊天、项目与会话、定时任务、插件与技能、设置的桌面重构更新。详见[架构设计](./Faber-Architecture.md)、[目录](./Faber-Directory.md)与[开发计划](./Faber-Development-Plan.md)。
 
-**结论**　用户可在聊天中执行四条本地命令，在项目中组织对话和草稿，也可安排命令在应用运行期间重复执行。草稿能在来源聊天、项目文件和扩展库中查看及修订。可通过已授权的模型连接进行单轮文本推理。一般文件访问、确认导出和第三方扩展安装尚未开放。
+**结论**　用户可在聊天中执行四条本地命令，在项目中组织对话和草稿，也可安排命令在应用运行期间重复执行。草稿能在来源聊天、项目文件和扩展库中查看及修订。可通过已授权的模型连接进行多轮文本对话。一般文件访问、确认导出和第三方扩展安装尚未开放。
 
 ## 1. 当前交付与后续边界
 
@@ -11,13 +11,13 @@
 | 桌面产品结构 | 五个功能目录，运行和草稿共享组件。已移除旧的任务、成果一级导航 | 文件、审批和引用组件随真实调用场景接入 |
 | 运行可靠性 | 请求去重、超时后的同键核对入口、重连按钮、重试和补读 | 终态写入故障恢复、跨进程重启后的待核对请求恢复 |
 | 持久化 | 旧会话自动补建索引，项目、聊天、计划、草稿共用同一数据库 | 大数据分页、保留期限、批量清理 |
-| Agent 与扩展 | 静态命令与已授权的单轮推理，定时仅触发受限的本地命令 | 通用工具、引用、安装和回滚 |
+| Agent 与扩展 | 静态命令与已授权的多轮文本对话，定时仅触发受限的本地命令 | 通用工具、引用、安装和回滚 |
 
 ## 2. 用户现在可以做什么
 
 | 功能入口 | 已接通 | 缺口 |
 | --- | --- | --- |
-| [新聊天](./app/desktop/src/renderer/features/chat/) | 命令补全、流式模型回复、运行状态、取消、重试和草稿预览。切换会话时分别保留当前窗口的输入 | 多轮上下文和工具、消息附件、逐步计划与审批 |
+| [新聊天](./app/desktop/src/renderer/features/chat/) | 命令补全、流式 Markdown、会话选模、上下文裁剪与重置、取消、重试和草稿预览。切换会话时分别保留当前窗口的输入 | 上下文摘要、工具、消息附件、逐步计划与审批 |
 | [项目与会话](./app/desktop/src/renderer/features/projects/) | 新建与重命名项目、项目树与详情、标题和消息搜索、置顶、移动、归档、恢复、确认删除。文件列表显示关联草稿 | 项目级指令、文件授权、项目记忆和知识库 |
 | [定时任务](./app/desktop/src/renderer/features/schedules/Schedules.tsx) | 创建、编辑、启停、关联项目、立即执行及独立运行记录。支持每天、周一至周五和每周 | 后台常驻、离线补偿、时区选择、节假日历与通知 |
 | [插件与技能](./app/desktop/src/renderer/features/extensions/Extensions.tsx) | 分类型创建或找回草稿。与聊天和项目共用[修订编辑器](./app/desktop/src/renderer/shared/artifacts/RevisionDialog.tsx) | 市场、MCP 连接、安装、启用、更新、回滚 |
@@ -41,7 +41,7 @@
 | [extensions](./packages/extensions/src/catalog/snapshots/index.ts) | capabilities、skills、plugins、hooks、部分 tools | 局部。静态来源与版本、同名和能力 ID 冲突检查、按来源停用、插件清单和技能元数据校验。仅信任打包时绑定的处理器 | 技能发现与加载、跨版本目录切换、持久化启停、保留名称规则、依赖、安装与回滚。工具、Agent、Hook 只有定义 |
 | [actions](./packages/actions/src/execution/invoke.ts) | security、部分 capabilities、tools、hooks | 局部。[聊天外发](./packages/actions/src/policy/outbound.ts)校验文本、授权与取消信号。按来源核对权限集合，调用前复查绑定对象与取消信号。[桌面配置](./app/desktop/src/runtime/bootstrap/commands.ts#L13)只授予三种来源空权限集 | 文件与网络资源范围、可信审批、凭据引用、一次性决定、调用意图与回执、审计、脱敏。当前策略不足以开放外部写入 |
 | [artifacts](./packages/artifacts/src/revisions/index.ts) | 新增，承接部分 storage | 可用。技能与插件两类文本草稿，来源运行、不可变修订、版本冲突检查。差异显示首尾相同行之间的一段变化 | 分页、父修订及恢复来源、校验与确认依据、导出和保留策略。正文只校验非空与长度上限 64,000，编辑后不会自动验证格式 |
-| [kernel](./packages/kernel/src/loop/turns/run-turn.ts) | kernel、context、部分 memory | 局部。注入模型后可聚合单次文本流，检查取消。桌面网关注入运行专属代理 | 上下文组装与预算、技能选择、工具回填、多轮终止 |
+| [kernel](./packages/kernel/src/loop/turns/run-turn.ts) | kernel、context、部分 memory | 局部。[上下文组装](./packages/kernel/src/context/index.ts)按 Token 估算、轮数和字节预算保留最近完整问答。运行专属模型代理聚合文本流并检查取消 | 精确分词、摘要、技能选择、工具回填、自主推理终止条件 |
 | [sources](./packages/sources/src/index.ts) | memory、knowledge | 定义。只有 `MemoryProvider.recall/write` 类型 | 持久化、授权、纠错、遗忘、资料接入、检索排序、来源及撤权失效 |
 | [automation](./packages/automation/src/index.ts) | planner、workflow、multi-agent、scheduler | 局部。日历规则与本机触发接通，同一计划的应触发时刻与排队运行原子写入。工作流仍仅有定义 | 工作流节点、检查点、离线处理、委派、规划及汇总 |
 | [protocol](./packages/protocol/src/commands/protocol-command.ts) | protocol、部分 events | 可用。运行命令、设置、模型和临时流式进度分别校验 | 分页、审批和文件导出协议，版本协商 |
@@ -53,7 +53,7 @@
 | 区域 | 已接通 | 与设计的差距 |
 | --- | --- | --- |
 | [Main](./app/desktop/src/main/) 与 [Preload](./app/desktop/src/preload/bridge/agent.ts) | 单实例、窗口隔离、禁用页面 Node、来源与主框架校验、固定请求和事件桥、独立运行进程、10 秒运行命令 IPC 时限、原生聊天授权和加密凭据 | 进程退出可报告不可用，缺少心跳与重连。Electron 渲染器沙箱不能替代第三方插件隔离 |
-| [运行进程](./app/desktop/src/runtime/worker.ts) | 启动层注入 SQLite、可信命令与单轮模型代理，[网关](./app/desktop/src/runtime/gateway/index.ts)校验消息。Host 本身不导入 Electron、模型实现或传输协议 | 网关目前直接将校验后的请求交给同形的 Host 接口。扩展协议时需单测字段转换和版本兼容 |
+| [运行进程](./app/desktop/src/runtime/worker.ts) | 启动层注入 SQLite、可信命令、上下文组装和运行专属模型代理，[网关](./app/desktop/src/runtime/gateway/index.ts)校验消息。Host 本身不导入 Electron、模型实现或传输协议 | 网关目前直接将校验后的请求交给同形的 Host 接口。扩展协议时需单测字段转换和版本兼容 |
 | [开发者 SDK](./developer/sdk/src/) 与 [CLI](./developer/cli/src/commands/) | SDK 重导出 8 类框架类型，开发命令不进入桌面补全 | `init/validate/test/pack` 都是 TODO，未提供可用 CLI、独立发布包、工程模板和接入指南 |
 | [构建](./package.json)与[测试](./tests/) | 类型检查、单元、契约、集成、真实 Electron 端到端和应用构建均可执行 | 没有安装包与签名发行流程。[评测目录](./tests/evaluation/)只有占位，未见自动执行的质量数据集或仓库内 CI 工作流 |
 
@@ -69,7 +69,7 @@
 | 优先修复 A2 | 注入一次只对普通文本结果 `completed` 的 `store.update` 抛错，Host 时限设为 15 毫秒，70 毫秒后查询 | 只读到 `queued/running`，重试得到 `CONFLICT`。用同一存储重建 Host 后才转为 `interrupted`。[RunManager](./packages/runtime/src/host/runs/run-manager.ts#L70)在提交前清除了计时器和活动引用，非草稿提交失败只记录错误 |
 | A3 | 首份草稿后再运行 100 次命令，旧侧栏重载时找不到首份草稿 | [工作区查询](./packages/adapters/storage/sqlite/repositories/workspace.ts)已独立返回草稿摘要。自动测试确认旧草稿和会话可查，列表未分页 |
 | 随 A3 处理 | 同一草稿连续追加 100 个版本，每次正文为 10,000 个 ASCII 字符加序号 | 第 100 次保存返回 101 份正文，响应 JSON 约 1.02 MB。[Host](./packages/runtime/src/host/index.ts)每次读取并返回完整版本链。这里只测了数据量，没有测量实际 IPC 延迟 |
-| 模型外发与材料边界 | [授权](./packages/actions/src/policy/outbound.ts)、[主进程模型服务](./app/desktop/src/main/models/service.ts)与[模型测试](./tests/e2e/models.test.ts) | 仅允许本次普通文本，拒绝时无生成请求。多轮历史、文件和工具材料未开放。保存目标或凭据发生变化后需重新授权 |
+| 模型外发与材料边界 | [授权](./packages/actions/src/policy/outbound.ts)、[主进程模型服务](./app/desktop/src/main/models/service.ts)与[模型测试](./tests/e2e/models.test.ts) | 当前文本与历史问答独立授权。拒绝时无生成请求，历史许可按会话与连接版本隔离，退出即失效。文件和工具材料未开放 |
 | 数据治理 B4 | 检查[初始库](./packages/adapters/storage/sqlite/migrations/initial.ts)和[修订表](./packages/adapters/storage/sqlite/migrations/revisions.ts) | 开启持久化后，输入、运行输出和修订均为明文。首版内容同时见于运行预览与修订。只删修订不会清掉预览，切回临时模式也不会清理旧库 |
 | 扩展开放前 D1 | 检查[目录](./packages/extensions/src/catalog/snapshots/index.ts#L23)和[帮助、补全来源](./app/desktop/src/renderer/state/use-runtime.ts) | 唯一键由动作类型和目标组成，来源和版本是绑定属性。静态装配能拒绝重复项，但没有目录世代、别名保留及变更通知。界面在连接或重新连接时读取描述，动态停用后需显式刷新 |
 ### 核查过的保护措施
@@ -82,9 +82,11 @@
 
 | 检查 | 结果 | 覆盖范围 |
 | --- | --- | --- |
-| `npm test` | 26 个文件，65 项通过 | 运行框架、[会话与主题规则](./tests/unit/renderer/)、依赖边界、[提交核对](./tests/integration/renderer/submission.test.ts)、[设置存储与恢复](./tests/integration/settings/store.test.ts)、[协议与模型授权](./tests/integration/models/) |
-| `npm run test:e2e` | 13 个文件，21 项通过 | Creator、重启、刷新、事件、项目、计划、输入保护、超时核对、冲突、[界面布局](./tests/e2e/layout.test.ts)、[外观偏好](./tests/e2e/appearance.test.ts)与[模型聊天](./tests/e2e/models.test.ts) |
+| `npm test` | 28 个文件，79 项通过 | [上下文预算](./tests/unit/kernel/context.test.ts)、[历史、重试与模型切换](./tests/integration/runtime/context.test.ts)、依赖边界、[提交核对](./tests/integration/renderer/submission.test.ts)、[设置存储与恢复](./tests/integration/settings/store.test.ts)、[协议与模型授权](./tests/integration/models/) |
+| `npm run test:e2e` | 13 个文件，23 项通过 | Creator、重启、刷新、事件、项目、计划、输入保护、超时核对、冲突、[界面布局](./tests/e2e/layout.test.ts)、[外观偏好](./tests/e2e/appearance.test.ts)与[会话选模、Markdown、授权及重置](./tests/e2e/models.test.ts) |
 | `npm run check:frontend` | 通过 | 格式、导入、Hooks 和可访问性规则 |
 | 类型与构建 | 通过 | 端到端脚本包含严格类型检查和生产构建 |
 
-Windows 本机验证。时钟规则通过指定日期、模拟同一分钟重复检查及重建宿主验证，桌面测试覆盖手动触发和重启。另在独立临时配置中用 TinyLlamas stories260K 权重执行 CPU 推理，走本机 OpenAI Chat Completions 兼容端点。发送 `Once upon a time` 一次，生成 48 个 token，核对模型输出与最终运行正文一致。该测试模型仅用于验收。未使用云端 API Key，未验证各云端账户权限和实际模型版本。尚未跨平台或长期驻留验证。
+本轮在 Windows 使用模拟响应验证四种协议，桌面测试使用本机 HTTP 模拟服务检查实际请求体、流式刷新、授权和重启续聊。未使用云端 API Key，未验证各云端账户权限和实际模型版本。尚未跨平台或长期驻留验证。
+
+此前在独立临时配置中用 TinyLlamas stories260K 权重执行 CPU 推理，走本机 OpenAI Chat Completions 兼容端点。发送 `Once upon a time` 一次，生成 48 个 token，核对模型输出与最终运行正文一致。该测试模型仅用于验收。

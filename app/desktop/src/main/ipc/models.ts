@@ -7,18 +7,22 @@ import { verifyWindow } from './agent'
 export async function confirmChat(target: OutboundTarget): Promise<Decision> {
   const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
   if (!window || window.isDestroyed()) return 'deny'
+  const history = target.historyTurns > 0
   const result = await dialog.showMessageBox(window, {
     type: 'question',
     title: '允许发送聊天文本？',
-    message: '允许将当前消息发送到以下模型？',
+    message: history ? '允许发送当前消息及此会话的历史对话？' : '允许将当前消息发送到以下模型？',
     detail: [
       target.name,
       target.model,
       target.url,
       '',
-      '只发送这次输入的文本，不包含历史、项目文件或草稿。请求可能产生费用。可在模型设置中撤销连接授权。',
+      history ? '包含此前 ' + target.historyTurns + ' 轮对话，可能包含其他模型的回复。会话授权在应用退出时失效。'
+        : '只发送这次输入的文本，不包含历史。',
+      ...(target.estimatedTokens ? ['预计输入约 ' + target.estimatedTokens + ' Tokens。'] : []),
+      '不发送本地命令、项目文件或草稿。请求可能产生费用。可在模型设置中撤销授权。',
     ].join('\n'),
-    buttons: ['取消', '仅本次允许', '允许此连接发送聊天文本'],
+    buttons: ['取消', '仅本次允许', history ? '此会话允许向该连接发送历史' : '允许此连接发送单条消息'],
     defaultId: 0,
     cancelId: 0,
     noLink: true,

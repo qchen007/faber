@@ -1,5 +1,5 @@
 import type { Revision, RevisionStore } from '@faber/artifacts'
-import type { Task, Run, Workspace, WorkspaceChange, Schedule } from '../domain'
+import type { Chat, Task, Run, Workspace, WorkspaceChange, Schedule, StartOptions } from '../domain'
 import type { RunEvent } from '../events'
 
 export interface RecordEntry {
@@ -10,10 +10,13 @@ export interface RecordEntry {
 
 export interface RunStore extends RevisionStore {
   readonly persistent: boolean
-  insert(entry: RecordEntry, requestId: string, operation: 'start' | 'retry', slot?: string): void
+  insert(entry: RecordEntry, requestId: string, operation: 'start' | 'retry', slot?: string, options?: StartOptions): void
   update(run: Run, initial?: Revision): void
   find(runId: string): RecordEntry | undefined
-  byRequest(requestId: string): { entry: RecordEntry; operation: string } | undefined
+  byRequest(requestId: string): { entry: RecordEntry; operation: string; options?: StartOptions } | undefined
+  chatState(sessionId: string): Pick<Chat, 'preferences' | 'contextStartTaskId'> | undefined
+  hasActivePrompt(sessionId: string): boolean
+  contextTurns(sessionId: string, afterTaskId?: string): Iterable<ContextTurn>
   latest(taskId: string): RecordEntry | undefined
   history(): RecordEntry[]
   conversation(sessionId: string): RecordEntry[]
@@ -22,4 +25,10 @@ export interface RunStore extends RevisionStore {
   schedules(): (Schedule & { lastSlot: string | null })[]
   unfinished(): RecordEntry[]
   events(runId: string, after: number): RunEvent[]
+}
+
+export interface ContextTurn {
+  runId: string
+  user: string
+  assistant: string
 }

@@ -325,7 +325,10 @@ export function ModelDrawer({
             ]}
           />
         )}
-        <small>留空时使用服务商默认值。不同模型支持的参数可能不同，温度与 Top P 通常只调整一项。</small>
+        <small>
+          未填上下文窗口时按 8192 Tokens
+          估算。最大输出留空时自动预留，其他可选参数留空使用服务商默认值。温度与 Top P 通常只调整一项。
+        </small>
         {(error || parameterError(connection, value)) && (
           <Alert type="error" title={error || parameterError(connection, value)} />
         )}

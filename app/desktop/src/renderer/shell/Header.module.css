@@ -40,6 +40,24 @@
 .status:hover {
   color: var(--accent);
 }
+.picker {
+  margin-left: auto;
+  display: flex;
+  max-width: 52%;
+  align-items: center;
+  gap: 4px;
+}
+.picker .status {
+  flex-shrink: 1;
+  max-width: none;
+}
+.picker .status > span {
+  margin-left: 7px;
+  font-size: 10px;
+}
+.status[data-unavailable] {
+  color: var(--error);
+}
 .status[data-unavailable]::before {
   background: var(--error);
 }

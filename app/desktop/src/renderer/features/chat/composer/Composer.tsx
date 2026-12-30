@@ -5,6 +5,7 @@ import { useRef, useState } from 'react'
 import { expectsName } from '../../../shared/commands'
 import type { Command } from '../../../state/submission'
 import styles from './Composer.module.css'
+import { ContextMenu, type ContextProps } from './ContextMenu'
 import { suggest } from './commands/suggest'
 
 const shortcuts = [
@@ -19,6 +20,7 @@ interface Props {
   empty: boolean
   canSend: boolean
   modelReady: boolean
+  context: ContextProps
   modelUnavailable: boolean
   isSubmitting: boolean
   enterToSend: boolean
@@ -32,6 +34,7 @@ export function Composer({
   empty,
   canSend,
   modelReady,
+  context,
   modelUnavailable,
   isSubmitting,
   enterToSend,
@@ -43,7 +46,7 @@ export function Composer({
   const candidates = menu === 'closed' || !canSend ? [] : menu === 'all' ? commands : suggest(input, commands)
 
   function send(value: string, source: Command['source']) {
-    if (!value.trim() || !canSend) return
+    if (!value.trim() || !canSend || (!modelReady && !value.trimStart().startsWith('/'))) return
     setMenu('closed')
     onSubmit({ input: value.trim(), source })
     editor.current?.focus()
@@ -117,13 +120,14 @@ export function Composer({
           >
             本地命令
           </Button>
+          {modelReady && <ContextMenu {...context} disabled={!canSend} empty={empty} />}
           <Button
             aria-label="发送"
             type="primary"
             shape="circle"
             icon={<ArrowUpOutlined />}
             loading={isSubmitting}
-            disabled={!input.trim() || !canSend}
+            disabled={!input.trim() || !canSend || (!modelReady && !input.trimStart().startsWith('/'))}
             onClick={() => send(input, 'editor')}
           />
         </footer>

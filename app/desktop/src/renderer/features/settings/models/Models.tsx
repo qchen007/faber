@@ -45,7 +45,9 @@ function DefaultModel({ controller }: { controller: ModelController }) {
       <div>
         <strong>默认对话模型</strong>
         <small>
-          {selected?.ready ? '仅发送本次文本，本地命令留在本机。' : '启用文本模型后可在这里选择。'}
+          {selected?.ready
+            ? '跟随默认的聊天使用此模型，发送历史需单独授权。'
+            : '启用文本模型后可在这里选择。'}
         </small>
       </div>
       <Select
@@ -313,7 +315,8 @@ export function Models({ controller }: { controller: ModelController }) {
               <span>
                 <SafetyCertificateOutlined /> {keyLabels[c.credential]}
               </span>
-              {c.approved && (
+              {c.historyApproved && <span>已授权会话历史 · 退出失效</span>}
+              {(c.approved || c.historyApproved) && (
                 <Button size="small" type="link" onClick={() => execute({ type: 'revoke', ...actions })}>
                   撤销聊天授权
                 </Button>

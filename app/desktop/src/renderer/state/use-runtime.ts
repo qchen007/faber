@@ -6,7 +6,7 @@ import { useConversation } from './use-conversation'
 import { useSubmission } from './use-submission'
 import { useWorkspace } from './use-workspace'
 
-export function useRuntime(onAccepted: (request: Submission) => void, modelReady: boolean) {
+export function useRuntime(onAccepted: (request: Submission) => void) {
   const workspace = useWorkspace()
   const { refreshWorkspace } = workspace
   const conversation = useConversation(refreshWorkspace)
@@ -59,7 +59,7 @@ export function useRuntime(onAccepted: (request: Submission) => void, modelReady
     loading,
     cancel: conversation.cancel,
     canSubmit,
-    canSend: canSubmit && (commands.length > 0 || modelReady) && !loading && !running,
+    canSend: canSubmit && !loading && !running,
     retry: (taskId: string) => submission.submit({ source: 'retry', sessionId: active, taskId }),
   }
 }

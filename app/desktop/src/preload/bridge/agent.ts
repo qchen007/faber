@@ -1,9 +1,13 @@
 import { ipcRenderer } from 'electron'
+import { externalLink, linkChannel } from '@faber/protocol'
 import { modelCommand, modelProgress, modelResponse, modelsChannel, progressChannel } from '@faber/protocol'
 import { settingsChannel, settingsCommand, settingsResponse } from '@faber/protocol'
 import { agentChannel, eventChannel, runEvent, protocolCommand, response, type AgentBridge } from '@faber/protocol'
 
 export const agent: AgentBridge = {
+  async openLink(url) {
+    await ipcRenderer.invoke(linkChannel, externalLink.parse(url))
+  },
   async models(command) {
     return modelResponse.parse(await ipcRenderer.invoke(modelsChannel, modelCommand.parse(command)))
   },

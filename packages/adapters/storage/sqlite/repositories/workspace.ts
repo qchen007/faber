@@ -1,5 +1,23 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { UserError, workspace, schedule, type WorkspaceChange } from '@faber/runtime/domain'
+import { UserError, workspace, schedule, chatPreferences, type ChatPreferences, type WorkspaceChange } from '@faber/runtime/domain'
+
+export function readPreferences(row: Record<string, unknown>) {
+  return {
+    ...(row.preferences ? { preferences: chatPreferences.parse(JSON.parse(String(row.preferences))) } : {}),
+    ...(row.contextStartTaskId ? { contextStartTaskId: String(row.contextStartTaskId) } : {}),
+  }
+}
+
+export function savePreferences(db: DatabaseSync, id: string, preferences: ChatPreferences) {
+  db.prepare(`INSERT INTO chat_settings(sessionId, preferences, updatedAt) VALUES (?, ?, ?)
+    ON CONFLICT(sessionId) DO UPDATE SET preferences=excluded.preferences, updatedAt=excluded.updatedAt`)
+    .run(id, JSON.stringify(preferences), Date.now())
+}
+
+export function hasActivePrompt(db: DatabaseSync, id: string) {
+  return !!db.prepare(`SELECT 1 FROM tasks t JOIN runs USING(taskId)
+    WHERE sessionId=? AND status IN ('queued','running') AND substr(t.input,1,1)<>'/' LIMIT 1`).get(id)
+}
 
 export function schedules(db: DatabaseSync) {
   return db.prepare(`SELECT s.*, c.projectId FROM schedules s JOIN chats c USING(id) ORDER BY s.rowid DESC`)
@@ -10,8 +28,9 @@ export function schedules(db: DatabaseSync) {
 }
 
 export function readWorkspace(db: DatabaseSync) {
-  const chats = db.prepare(`SELECT id, coalesce(title, '新聊天') title, projectId, pinned, archived, updatedAt
-    FROM chats ORDER BY pinned DESC, updatedAt DESC, rowid DESC`).all()
+  const chats = db.prepare(`SELECT id, coalesce(title, '新聊天') title, projectId, pinned, archived, c.updatedAt,
+    s.preferences, s.contextStartTaskId FROM chats c LEFT JOIN chat_settings s ON s.sessionId=c.id
+    ORDER BY pinned DESC, c.updatedAt DESC, c.rowid DESC`).all()
   // Only summaries cross IPC. Project files and the two creator libraries share these references.
   const drafts = db.prepare(`SELECT v.artifactId, t.sessionId, v.kind, t.input, v.version, v.createdAt
     FROM revisions v JOIN runs r ON r.runId=v.runId JOIN tasks t ON t.taskId=r.taskId
@@ -19,7 +38,9 @@ export function readWorkspace(db: DatabaseSync) {
     ORDER BY v.createdAt DESC, v.rowid DESC`).all()
   return workspace.parse({
     projects: db.prepare('SELECT * FROM projects ORDER BY rowid DESC').all(),
-    chats: chats.map(row => ({ ...row, pinned: !!row.pinned, archived: !!row.archived })),
+    chats: chats.map(({ preferences, contextStartTaskId, ...row }) => ({
+      ...row, ...readPreferences({ preferences, contextStartTaskId }), pinned: !!row.pinned, archived: !!row.archived,
+    })),
     schedules: schedules(db).map(({ lastSlot: _slot, ...item }) => item),
     drafts,
   })
@@ -73,10 +94,22 @@ export function applyChange(db: DatabaseSync, change: WorkspaceChange) {
           .run(change.id, change.id)
       }
       return
+    case 'configureChat':
+    case 'resetContext':
     case 'updateChat':
     case 'deleteChat': {
       const id = change.id
       if (db.prepare('SELECT 1 FROM schedules WHERE id=?').get(id)) throw new UserError('请从定时任务管理该记录。')
+      if (change.type === 'configureChat' || change.type === 'resetContext') {
+        if (!db.prepare('SELECT 1 FROM chats WHERE id=?').get(id)) throw new UserError('找不到聊天。')
+        if (change.type === 'configureChat') return savePreferences(db, id, change.preferences)
+        if (hasActivePrompt(db, id)) throw new UserError('请等模型回复结束后再重置上下文。')
+        const last = db.prepare('SELECT taskId FROM tasks WHERE sessionId=? ORDER BY rowid DESC LIMIT 1').get(id)
+        if (last) db.prepare(`INSERT INTO chat_settings(sessionId, contextStartTaskId, updatedAt) VALUES (?, ?, ?)
+          ON CONFLICT(sessionId) DO UPDATE SET contextStartTaskId=excluded.contextStartTaskId, updatedAt=excluded.updatedAt`)
+          .run(id, String(last.taskId), Date.now())
+        return
+      }
       if (change.type === 'updateChat') {
         checkProject(db, change.projectId)
         const result = db.prepare(`UPDATE chats SET title=coalesce(?,title), pinned=coalesce(?,pinned),
