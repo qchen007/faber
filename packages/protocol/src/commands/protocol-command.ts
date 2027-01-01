@@ -1,10 +1,11 @@
 import { z } from 'zod'
-import { inputText, startOptions, workspaceChange } from '@faber/runtime/domain'
+import { workCommands, inputText, startOptions, workspaceChange } from '@faber/runtime/domain'
 import { agentCommands } from './agent'
 import { content } from '@faber/artifacts'
 
 export const protocolCommand = z.discriminatedUnion('type', [
   ...agentCommands,
+  ...workCommands,
   z.strictObject({ type: z.literal('describe') }),
   z.strictObject({ type: z.literal('history') }),
   z.strictObject({ type: z.literal('workspace'), change: workspaceChange.optional() }),

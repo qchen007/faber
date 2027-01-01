@@ -112,7 +112,13 @@ export function Settings({ persistent, settings, models, section }: Props) {
           />
         )}
         {section === 'general' && (
-          <General persistent={persistent} enterToSend={value.enterToSend} onChange={setEnterToSend} />
+          <General
+            persistent={persistent}
+            enterToSend={value.enterToSend}
+            onChange={setEnterToSend}
+            retain={!!value.persistHistory}
+            onRetain={settings.setPersistHistory}
+          />
         )}
         {section === 'appearance' && <Appearance settings={settings} />}
         {section === 'models' && <Models controller={models} />}

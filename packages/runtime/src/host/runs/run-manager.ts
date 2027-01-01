@@ -9,6 +9,8 @@ import {
   UserError,
   type Run,
   type StartOptions,
+  type CodingSpec,
+  type WorkOperation,
   type Task,
 } from '../../domain'
 import { preparePrompt } from './context'
@@ -39,26 +41,47 @@ export class RunManager {
     slot?: string,
     options?: StartOptions,
     exporting?: Revision,
+    coding?: { spec: CodingSpec; command?: WorkOperation },
   ) {
     if (this.blocked) throw new UserError('存储异常，已暂停新任务。请恢复存储后重新启动。')
     const previous = operation === 'retry' ? this.store.latest(task.taskId)?.run : undefined
-    const spec: AgentRun['spec'] | undefined = exporting
-      ? { mode: 'export', artifactId: exporting.artifactId, revisionId: exporting.revisionId }
-      : options?.mode === 'agent'
-        ? {
-            mode: 'agent',
-            selectionIds: options.selectionIds,
-            deliverable: options.deliverable,
-            allowPartial: options.allowPartial,
-            patch: options.patch,
-            check: options.check,
-          }
-        : previous?.agent?.spec
+    const spec: AgentRun['spec'] | undefined = coding
+      ? coding.spec
+      : exporting
+        ? { mode: 'export', artifactId: exporting.artifactId, revisionId: exporting.revisionId }
+        : options?.mode === 'agent'
+          ? {
+              mode: 'agent',
+              selectionIds: options.selectionIds,
+              deliverable: options.deliverable,
+              allowPartial: options.allowPartial,
+              patch: options.patch,
+              check: options.check,
+            }
+          : previous?.agent?.spec
     if (spec && !this.executor.agent) throw new UserError('Agent 功能未启用。')
     if (spec?.mode === 'export' && !exporting) throw new UserError('请核对目标后从指定修订重新导出。')
-    const { model, context, history } = exporting
-      ? { model: undefined, context: undefined, history: [] }
-      : preparePrompt(this.store, this.executor, task, previous, options)
+    const planning = coding && ['work', 'continue'].includes(coding.spec.purpose)
+    const route = planning ? this.executor.currentModel?.(coding.spec.modelId) : undefined
+    if (planning && !route?.tools) throw new UserError('请选择支持工具调用的 Chat Completions 模型。')
+    const { model, context, history } = coding
+      ? {
+          model: route?.ref,
+          context: route
+            ? {
+                version: 1 as const,
+                mode: 'single' as const,
+                sourceRunIds: [],
+                estimatedTokens: 1,
+                contextWindow: route.contextWindow,
+                truncated: false,
+              }
+            : undefined,
+          history: [],
+        }
+      : exporting
+        ? { model: undefined, context: undefined, history: [] }
+        : preparePrompt(this.store, this.executor, task, previous, options)
     if (spec?.mode === 'agent' && !model) throw new UserError('请选择支持工具调用的模型。')
     const run: Run = {
       ...(spec && {
@@ -84,7 +107,7 @@ export class RunManager {
     }
     const entry = { task, run }
     this.write(
-      () => this.store.insert(entry, requestId, operation, slot, options),
+      () => this.store.insert(entry, requestId, operation, slot, options, coding?.command),
       () => this.store.byRequest(requestId)?.entry.run.runId === run.runId,
     )
     this.events.publish(run)

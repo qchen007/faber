@@ -26,7 +26,7 @@ if (!app.requestSingleInstanceLock()) {
     const directory = app.getPath('userData')
     const models = new ModelsStore(directory, await Vault.open(directory))
     await models.load()
-    const runtime = launchRuntime(new ModelService(models, confirmChat))
+    const runtime = launchRuntime(new ModelService(models, confirmChat),settings.current.persistHistory)
     openWindow(runtime, settings)
     app.on('activate', () => {
       if (!BrowserWindow.getAllWindows().length) openWindow(runtime, settings)

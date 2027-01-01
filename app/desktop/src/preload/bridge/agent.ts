@@ -1,11 +1,37 @@
 import { ipcRenderer } from 'electron'
-import { citationChannel,citationRequest,sourcesChannel, pickedSources, externalLink, linkChannel } from '@faber/protocol'
+import {
+  folderChannel,
+  panelChannel,
+  panelRequest,
+  panelResponse,
+  citationChannel,
+  citationRequest,
+  sourcesChannel,
+  pickedSources,
+  externalLink,
+  linkChannel,
+} from '@faber/protocol'
 import { modelCommand, modelProgress, modelResponse, modelsChannel, progressChannel } from '@faber/protocol'
 import { settingsChannel, settingsCommand, settingsResponse } from '@faber/protocol'
-import { agentChannel, eventChannel, runEvent, protocolCommand, response, type AgentBridge } from '@faber/protocol'
+import {
+  agentChannel,
+  eventChannel,
+  runEvent,
+  protocolCommand,
+  response,
+  type AgentBridge,
+} from '@faber/protocol'
 
 export const agent: AgentBridge = {
-  verifyCitation(params){return ipcRenderer.invoke(citationChannel,citationRequest.parse(params))},
+  async panel(request) {
+    return panelResponse.parse(await ipcRenderer.invoke(panelChannel,panelRequest.parse(request)))
+  },
+  pickWorkspace(projectId) {
+    return ipcRenderer.invoke(folderChannel, projectId)
+  },
+  verifyCitation(params) {
+    return ipcRenderer.invoke(citationChannel, citationRequest.parse(params))
+  },
   async selectSources(sessionId) {
     return pickedSources.parse(await ipcRenderer.invoke(sourcesChannel, sessionId))
   },
@@ -18,7 +44,9 @@ export const agent: AgentBridge = {
   onProgress(listener) {
     const deliver = (_event: Electron.IpcRendererEvent, data: unknown) => listener(modelProgress.parse(data))
     ipcRenderer.on(progressChannel, deliver)
-    return () => { ipcRenderer.off(progressChannel, deliver) }
+    return () => {
+      ipcRenderer.off(progressChannel, deliver)
+    }
   },
   async settings(command) {
     return settingsResponse.parse(await ipcRenderer.invoke(settingsChannel, settingsCommand.parse(command)))
@@ -26,7 +54,9 @@ export const agent: AgentBridge = {
   subscribe(listener) {
     const deliver = (_event: Electron.IpcRendererEvent, data: unknown) => listener(runEvent.parse(data))
     ipcRenderer.on(eventChannel, deliver)
-    return () => { ipcRenderer.off(eventChannel, deliver) }
+    return () => {
+      ipcRenderer.off(eventChannel, deliver)
+    }
   },
   async request(command) {
     const result = await ipcRenderer.invoke(agentChannel, protocolCommand.parse(command))

@@ -6,6 +6,7 @@ import type {
   SettingsCommand,
   StartOptions,
   WorkspaceChange,
+  WorkOperation,
 } from '@faber/protocol'
 
 export class RequestError extends Error {
@@ -26,6 +27,20 @@ export function createClient(bridge: AgentBridge) {
   }
 
   return {
+    panel: bridge.panel?.bind(bridge),
+    async pickWorkspace(projectId: string) {
+      const ticket = await bridge.pickWorkspace?.(projectId)
+      return ticket ? request({ type: 'bindWorkspace', projectId, ticket }, 'board') : undefined
+    },
+    unbindWorkspace: (bindingId: string, generation: number) =>
+      request({ type: 'unbindWorkspace', bindingId, generation }, 'board'),
+    listTasks: (projectId: string) => request({ type: 'listTasks', projectId }, 'board'),
+    readTask: (taskId: string) => request({ type: 'readTask', taskId }, 'work'),
+    readChange: async (taskId: string, changeId: string) =>
+      (await request({ type: 'readChange', taskId, changeId }, 'change')).change,
+    reviewChange: (command: Extract<WorkOperation, { type: 'reviewChange' }>) => request(command, 'work'),
+    runWork: async (command: Exclude<WorkOperation, { type: 'reviewChange' }>) =>
+      (await request(command, 'entry')).entry,
     verifyCitation: bridge.verifyCitation?.bind(bridge),
     selectSources: bridge.selectSources?.bind(bridge),
     openLink: bridge.openLink?.bind(bridge),

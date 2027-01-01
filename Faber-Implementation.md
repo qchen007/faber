@@ -1,5 +1,31 @@
 # Faber 功能实现核查
 
+## 编程工作台 W1–W5
+
+基线 `abe74e6`。这是[编程工作台设计](./Faber-Coding-Workbench.md)的第一版，操作入口与数据保留方式见 [README](./README.md#使用编程工作台)。
+
+| 范围 | 实现与测试证据 |
+| --- | --- |
+| W1 目录与任务 | [Main 原生选择](./app/desktop/src/main/ipc/agent.ts)向受信任的运行进程发送一次性目录票据。绑定代次、任务运行、审批决定与加密步骤在 [SQLite](./packages/adapters/storage/sqlite/repositories/workbench.ts) 保存。重启需重新选择同一目录。工作台按项目查看独立任务，普通聊天不回填编程记录 |
+| W2 只读分析 | [文件边界](./builtin/tools/workspace/tree.ts)检查目录与文件身份、忽略项、链接、文本及大小。[编程驱动](./app/desktop/src/runtime/bootstrap/coding.ts)沿用 kernel 的轮次、消息组、工具配对和预算机制。分析与审查只提供列表、搜索和读取。原生审批支持分页查看请求 |
+| W3 候选版本 | [Candidate](./builtin/tools/workspace/candidate.ts) 在实际工作树的内存快照上生成多文件候选，修改已有文件须读过对应版本且文字唯一，换行与 BOM 保留。每次修订独立保存，旧版本只供查看。[工作台](./app/desktop/src/renderer/features/workbench/)按版本展示差异、检查、证据和回执 |
+| W4 受限检查 | [检查执行器](./packages/adapters/sandbox/runners/project.ts)用隔离的 QuickJS WASM 执行同步 JS/TS 测试，支持相对模块。Docker 适配器用于依赖完整 Node 环境的 Vitest，要求固定镜像和相符锁文件。检查结论关联快照摘要与候选 id，不能由模型声明 |
+| W5 应用与恢复 | [Host 命令](./packages/runtime/src/host/workbench.ts)区分接受、应用、继续、比较和反向差异。[写回实现](./builtin/tools/workspace/write-set.ts)每次预检目标、按文件审批和复核。由旧运行的闭合检查点继续会创建新运行，不重放工具，同一应用请求标识可核对原结果 |
+
+**验证记录**　Windows，Node 26.15.0。类型检查、前端静态检查、生产构建通过。43 个文件的 127 项非桌面测试通过，15 个文件的 29 项 Electron 测试通过。以下测试均在临时数据或副本上执行。
+
+- [目录与候选](./tests/integration/actions/worktree.test.ts) 覆盖 Windows 硬链接、目录联接、路径别名、目录替换、审批中人工编辑、拒绝第二个文件及撤销冲突。受限环境禁止建立链接时单独跳过链接用例，上述完整回归在允许建立链接的环境执行。
+- [宿主与重启](./tests/integration/runtime/workbench.test.ts) 使用本地固定工具响应，在 Faber 查询和测试源码的副本中定位 `searchChats` 和 `client.search`。覆盖拒绝外发、去重、加密记录、换根、重新授权、检查点继续和过期审查。第二个文件派发登记后注入确认丢失，重建 Host 后验证已知与未知回执分开处理。
+- [隔离检查](./tests/integration/actions/project-check.test.ts) 真实执行先失败后通过的 TS 用例，覆盖无测试、缺失依赖、不可访问宿主接口、超时与取消。[容器契约](./tests/integration/actions/container.test.ts) 使用模拟子进程核对启动参数、容器清理、无效结果与日志过滤。
+- [桌面验收](./tests/e2e/workbench.test.ts) 使用真实 Electron、SQLite 和 WASM，替换原生对话框选择结果与模型服务。测试从目录绑定、发现代码、失败复现、修改与新增两个文件、目标测试通过，到重启、审查、写回和反向恢复。验证模型请求次数、实际落盘内容与窄窗布局。
+
+**当前边界**
+
+1. 尚未使用真实推理模型验证自主定位质量。第 3 节的项目名搜索样例只做了只读定位测试。端到端修复采用独立 TS 样例。Docker 环境未提供，完整容器内 Vitest 执行和进程树清理仍需实机验证。未提供通用终端或无人值守写回。
+2. W1 沿用应用级保留模式，增加下次启动生效的设置开关，尚未按项目分库。临时模式不写回。任务规格、输入输出和操作摘要可能包含代码，仍明文保存。源码证据、差异正文、检查与比较内容单独加密。只有原目录的访问许可会在重启后失效，历史结果仍可本地查阅。
+3. 首版使用有上限的内存快照，分析时也会本地扫描允许的文本。读取与外发分别决定，模型请求逐轮审批。审批时间计入运行时限。目录变化可能使检查点失效，需要创建新任务。当前没有自动 Git 脏文件统计或整仓任意命令执行。
+4. 写入采用相同目录临时文件替换或排他创建，多文件操作没有跨文件事务。外部程序仍可能在最终检查和替换之间更改文件，不能保证保留所有文件系统扩展属性。反向差异只针对已有成功回执且当前内容一致的文件。重启故障使用存储故障注入，未验证真实断电。
+
 ## Agent 迭代记录
 
 本节跟踪 [Agent 详细实现方案](./Faber-Agent-Implementation-Plan.md) D01–D11 的首版实现，基线为 `d565e0c`。后续章节保留原有聊天版本的核查记录。操作说明见 [README](./README.md#使用-agent-资料)。

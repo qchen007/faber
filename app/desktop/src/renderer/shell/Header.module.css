@@ -3,26 +3,24 @@
   align-items: center;
   flex-shrink: 0;
   gap: 10px;
-  height: 64px;
-  padding: 0 26px;
+  height: 56px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--edge);
 }
-.header strong,
-.breadcrumb {
+.actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 56%;
+}
+.header strong {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-.header strong {
   font-size: 1.07rem;
   font-weight: 600;
-}
-.breadcrumb {
-  max-width: 32%;
-  padding: 0;
-}
-.breadcrumb > span {
-  margin-left: 12px;
-  font-size: 10px;
 }
 .header .reconnect,
 .status {
@@ -37,15 +35,22 @@
   text-overflow: ellipsis;
   color: var(--muted);
 }
+.actions .status {
+  max-width: 100%;
+}
 .status:hover {
   color: var(--accent);
 }
 .picker {
   margin-left: auto;
   display: flex;
-  max-width: 52%;
+  min-width: 0;
+  max-width: 48%;
   align-items: center;
   gap: 4px;
+}
+.actions .picker {
+  max-width: 100%;
 }
 .picker .status {
   flex-shrink: 1;

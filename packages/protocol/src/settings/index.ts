@@ -26,6 +26,7 @@ export type Appearance = z.infer<typeof appearance>
 export const preferences = z.strictObject({
   version: z.literal(1),
   enterToSend: z.boolean(),
+  persistHistory:z.boolean().optional(),
   appearance,
 })
 export type Preferences = z.infer<typeof preferences>

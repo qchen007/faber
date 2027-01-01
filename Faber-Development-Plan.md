@@ -1,6 +1,8 @@
 # Faber 下一步开发计划
 
-> **编程工作台提案**　D01–D11 之后建议按 [W1–W6](./Faber-Coding-Workbench.md#9-可分批合入的开发顺序) 推进。先建立项目与真实目录的显式绑定，再交付仓库分析、跨文件候选、真实检查、审查写回与恢复。下文的 A–E 为早期计划，保留用于追溯。
+> **当前进展**　[W1–W5 首版实施记录](./Faber-Implementation.md#编程工作台-w1w5)已覆盖本地仓库任务、候选差异和受控写回。下一步先实测固定容器内的 Vitest 与真实模型，再依据验收结果推进 W6。
+
+> [W1–W6 分期与验收条件](./Faber-Coding-Workbench.md#9-可分批合入的开发顺序)承接 D01–D11。下文的 A–E 为早期计划，保留用于追溯。
 
 > **Agent 迭代更新**　下文为聊天基线时的分期。D01–D11 采用 [Agent 详细实现方案](./Faber-Agent-Implementation-Plan.md) 的独立编号，涉及 A2、B2–B3、C1–C4 的最新范围、测试与后续工作见 [实施记录](./Faber-Implementation.md#agent-迭代记录)。
 

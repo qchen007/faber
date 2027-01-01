@@ -2,17 +2,21 @@ import {
   AppstoreOutlined,
   ClockCircleOutlined,
   EditOutlined,
+  EllipsisOutlined,
   MenuFoldOutlined,
   SearchOutlined,
   SettingOutlined,
 } from '@ant-design/icons'
 import { Button, Tooltip } from 'antd'
-import { Activity, type ReactNode } from 'react'
+import { Activity, type ReactNode, useState } from 'react'
 import { Mark } from '../shared/Brand'
 
 import styles from './Sidebar.module.css'
 
-export type Route = { page: 'project'; projectId: string } | { page: 'chat' | 'extensions' | 'schedules' }
+export type Route =
+  | { page: 'workbench'; projectId?: string }
+  | { page: 'project'; projectId: string }
+  | { page: 'chat' | 'extensions' | 'schedules' }
 
 interface Props {
   page: Route['page']
@@ -41,6 +45,7 @@ export function Sidebar({
   onSearch,
   onCollapse,
 }: Props) {
+  const [more, setMore] = useState(false)
   return (
     <aside className={styles.sidebar} hidden={hidden}>
       {settingsMenu}
@@ -48,6 +53,13 @@ export function Sidebar({
         <div className={styles.brand}>
           <Mark />
           Faber
+          <Button
+            type="text"
+            title="搜索聊天 · Ctrl K"
+            aria-label="搜索聊天"
+            icon={<SearchOutlined />}
+            onClick={onSearch}
+          />
           <Tooltip title="收起侧栏">
             <Button aria-label="收起侧栏" type="text" icon={<MenuFoldOutlined />} onClick={onCollapse} />
           </Tooltip>
@@ -61,11 +73,7 @@ export function Sidebar({
             onClick={onNewChat}
           >
             <EditOutlined />
-            新聊天
-          </button>
-          <button type="button" className="plain" aria-label="搜索聊天" onClick={onSearch}>
-            <SearchOutlined />
-            搜索聊天<kbd>Ctrl K</kbd>
+            新聊天<kbd>Ctrl N</kbd>
           </button>
           <button
             type="button"
@@ -75,7 +83,7 @@ export function Sidebar({
             onClick={() => onNavigate({ page: 'schedules' })}
           >
             <ClockCircleOutlined />
-            定时任务
+            自动化
           </button>
           <button
             type="button"
@@ -85,8 +93,22 @@ export function Sidebar({
             onClick={() => onNavigate({ page: 'extensions' })}
           >
             <AppstoreOutlined />
-            插件与技能
+            插件
           </button>
+          <button type="button" className="plain" aria-expanded={more} onClick={() => setMore(!more)}>
+            <EllipsisOutlined />
+            更多
+          </button>
+          {more && (
+            <div className={styles.more}>
+              <button type="button" disabled className="plain">
+                资料空间 · 待开放
+              </button>
+              <button type="button" disabled className="plain">
+                代码审查 · 待开放
+              </button>
+            </div>
+          )}
         </nav>
         {children}
         <div className={styles.foot}>

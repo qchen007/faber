@@ -119,4 +119,13 @@
 }
 .tools {
   flex-wrap: wrap;
+  gap: 4px;
+  justify-content: flex-start;
+}
+.tools > :last-child {
+  flex: none;
+}
+.tools > button[title="打开模型设置"] {
+  margin-left: auto;
+  max-width: 52%;
 }

@@ -1,14 +1,17 @@
 import { DatabaseOutlined, LaptopOutlined, SendOutlined } from '@ant-design/icons'
-import { Switch } from 'antd'
+import { App, Switch } from 'antd'
 import styles from './Settings.module.css'
 
 interface Props {
   persistent: boolean
   enterToSend: boolean
+  retain: boolean
+  onRetain(retain: boolean): void
   onChange(send: boolean): void
 }
 
-export function General({ persistent, enterToSend, onChange }: Props) {
+export function General({ persistent, enterToSend, onChange, retain, onRetain }: Props) {
+  const { modal } = App.useApp()
   return (
     <>
       <section>
@@ -40,7 +43,7 @@ export function General({ persistent, enterToSend, onChange }: Props) {
           <div className={styles.row}>
             <DatabaseOutlined aria-hidden />
             <div>
-              <strong>聊天记录与草稿</strong>
+              <strong>聊天、草稿与编程任务</strong>
               <span className={styles.status}>{persistent ? '本机持久化' : '临时会话'}</span>
               <small>
                 {persistent
@@ -55,6 +58,33 @@ export function General({ persistent, enterToSend, onChange }: Props) {
                 </small>
               </details>
             </div>
+          </div>
+          <div className={styles.row}>
+            <DatabaseOutlined aria-hidden />
+            <div>
+              <strong>在本机保留工作记录</strong>
+              <small>
+                下次启动生效，适用于全部项目。编程任务写回需要持久回执。当前临时记录不会转存，环境变量优先。
+              </small>
+            </div>
+            <Switch
+              checked={retain}
+              aria-label="在本机保留工作记录"
+              onChange={(value) => {
+                if (!value) {
+                  onRetain(false)
+                  return
+                }
+                modal.confirm({
+                  title: '下次启动后保留工作记录？',
+                  content:
+                    '聊天、任务输入输出、项目与操作摘要会以明文保留在 history.sqlite，候选文件、源码证据和检查日志使用系统保护的密钥加密。不会自动清理，关闭开关会保留已有数据库。',
+                  okText: '保留记录',
+                  cancelText: '取消',
+                  onOk: () => onRetain(true),
+                })
+              }}
+            />
           </div>
           <div className={styles.row}>
             <LaptopOutlined aria-hidden />

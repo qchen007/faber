@@ -1,6 +1,6 @@
 # Faber 产品与系统架构
 
-当前桌面版本以聊天为主入口，项目组织会话与草稿。本文保留这一版的架构与取舍。下一阶段拟把仓库任务作为编程主入口，沿用现有 Host、审批和回执机制，具体见[编程工作台设计与实施方案](./Faber-Coding-Workbench.md)。
+桌面端已接入编程工作台，仓库任务和聊天共享 Host、审批、事件与回执机制。工作台的实现和验证边界见 [W1–W5 实施记录](./Faber-Implementation.md#编程工作台-w1w5)，目标架构见[编程工作台设计与实施方案](./Faber-Coding-Workbench.md)。以下章节保留早期聊天版本的架构与取舍。
 
 [当前功能与使用方法](./README.md) · [目录与依赖](./Faber-Directory.md) · [实现核查](./Faber-Implementation.md) · [开发计划](./Faber-Development-Plan.md)
 

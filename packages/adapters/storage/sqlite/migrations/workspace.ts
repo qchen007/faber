@@ -23,7 +23,9 @@ export const workspaceSchema = `
   CREATE INDEX IF NOT EXISTS revisions_by_run ON revisions(runId);
 
   INSERT OR IGNORE INTO chats(id, title, updatedAt)
-  SELECT sessionId, substr(input, 1, 50), createdAt FROM tasks ORDER BY rowid;
+  SELECT sessionId, substr(input, 1, 50), createdAt FROM tasks t WHERE NOT EXISTS (
+    SELECT 1 FROM runs r JOIN work_runs w USING(runId) WHERE r.taskId=t.taskId
+  ) ORDER BY rowid;
   UPDATE chats SET updatedAt = max(updatedAt, coalesce((
     SELECT max(r.updatedAt) FROM runs r JOIN tasks t USING(taskId) WHERE t.sessionId = chats.id
   ), updatedAt));

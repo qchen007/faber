@@ -2,10 +2,10 @@ import { ArrowDownOutlined, FileTextOutlined } from '@ant-design/icons'
 import { type Entry, isActive } from '@faber/sdk'
 import { Button } from 'antd'
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Mark } from '../../../shared/Brand'
 import { AgentTimeline } from '../../../shared/execution/AgentTimeline'
 import { RunControls } from '../../../shared/execution/RunControls'
 import { Markdown } from '../../../shared/markdown/Markdown'
+import { ResourceText } from '../../../shared/panel/context'
 import styles from './Messages.module.css'
 
 interface Props {
@@ -57,11 +57,10 @@ export function Messages({ turns, progress, onOpenDraft, contextStartTaskId, onR
           const { task, run, artifactId } = entry
           return (
             <article key={run.runId}>
-              <p className={styles.user}>{task.input}</p>
-              <div className={styles.author}>
-                <Mark />
-                {run.model?.name ?? 'Faber'}
-              </div>
+              <p className={styles.user}>
+                <ResourceText text={task.input} />
+              </p>
+              {run.agent && <AgentTimeline key={run.runId} run={run} />}
               {run.model && (run.status === 'completed' || (isActive(run.status) && progress[run.runId])) ? (
                 <Markdown
                   streaming={isActive(run.status)}
@@ -72,7 +71,7 @@ export function Messages({ turns, progress, onOpenDraft, contextStartTaskId, onR
                   <p
                     className={run.status === 'failed' ? styles.error : artifactId ? styles.draft : undefined}
                   >
-                    {run.text}
+                    <ResourceText text={run.text} />
                   </p>
                 )
               )}
@@ -81,7 +80,6 @@ export function Messages({ turns, progress, onOpenDraft, contextStartTaskId, onR
                   查看与修订草稿
                 </Button>
               )}
-              {run.agent && <AgentTimeline key={run.runId} run={run} />}
               <RunControls entry={entry} {...controls} />
               {!run.agent && run.model && onResend && !isActive(run.status) && run.status !== 'completed' && (
                 <Button

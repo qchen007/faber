@@ -1,4 +1,12 @@
-import type { StartOptions, Workspace, WorkspaceChange } from '../../domain'
+import type {
+  WorkCommand,
+  Repository,
+  WorkDetail,
+  ChangeSet,
+  StartOptions,
+  Workspace,
+  WorkspaceChange,
+} from '../../domain'
 import type { Executor } from '../../ports/executor'
 import type { RecordEntry } from '../../ports/run-store'
 import type { RunEvent } from '../../events'
@@ -10,6 +18,7 @@ export type Submission =
 
 export type HostRequest =
   | Submission
+  | WorkCommand
   | { type: 'exportRevision'; requestId: string; artifactId: string; revisionId: string }
   | { type: 'pause' | 'resume'; requestId: string; runId: string; expectedControlVersion: number }
   | { type: 'reconcileCall'; requestId: string; runId: string; callId: string }
@@ -23,6 +32,9 @@ export type HostRequest =
   | { type: 'revise'; artifactId: string; baseRevisionId: string; content: string }
 
 export type HostResult =
+  | { kind: 'board'; binding?: Repository; entries: RecordEntry[] }
+  | { kind: 'work'; entries: RecordEntry[]; detail: WorkDetail }
+  | { kind: 'change'; change: ChangeSet }
   | { kind: 'description'; commands: Array<Executor['suggestions'][number]>; persistent: boolean }
   | { kind: 'workspace'; workspace: Workspace }
   | { kind: 'matches'; sessionIds: string[] }
@@ -37,6 +49,16 @@ export function sameSubmission(
   command: Submission,
 ) {
   const { task } = previous.entry
+  const coding = previous.entry.run.agent?.spec.mode === 'coding'
+  if (coding || (command.type === 'start' && command.options?.mode === 'coding'))
+    return (
+      coding &&
+      command.type === 'start' &&
+      previous.operation === 'start' &&
+      task.input === command.input &&
+      task.sessionId === command.sessionId &&
+      JSON.stringify(previous.options) === JSON.stringify(command.options)
+    )
   if (previous.operation !== command.type) return false
   if (command.type === 'retry')
     return (
@@ -62,6 +84,7 @@ export function sameSubmission(
     task.input === command.input &&
     task.sessionId === command.sessionId &&
     original?.single === command.options?.single &&
+    original?.initialProjectId === command.options?.initialProjectId &&
     original?.initialPreferences?.model === command.options?.initialPreferences?.model &&
     original?.initialPreferences?.contextEnabled === command.options?.initialPreferences?.contextEnabled
   )

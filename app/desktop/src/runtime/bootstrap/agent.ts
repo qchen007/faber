@@ -1,12 +1,18 @@
+import { driveWork } from './coding'
+import type { WorkStore } from '@faber/runtime'
 import { driveAgent } from './agent-driver'
 import { createGate, UserError, type Executor } from '@faber/runtime'
 import { exportRevision } from '@builtin/tools/artifacts/export'
 import type { PrivateClient } from '../gateway/private'
 
-export function agentExecutor(client: PrivateClient): NonNullable<Executor['agent']> {
+export function agentExecutor(client: PrivateClient, work?: WorkStore): NonNullable<Executor['agent']> {
   return async (input, ctx) => {
     const { run, revision, signal } = ctx
     const gate = createGate(ctx, (c, wait) => client.call(run.runId, 'approve', c, wait))
+    if (run.agent?.spec.mode === 'coding') {
+      if (!work) throw new UserError('工作台不可用。')
+      return driveWork(work, client, gate, ctx, input, run.agent.spec)
+    }
     if (revision) {
       const enabled = () => process.env.FABER_EXPORT !== '0'
       if (!enabled()) throw new UserError('导出已停用。')

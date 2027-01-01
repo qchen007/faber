@@ -28,13 +28,15 @@ export function ChatRow({ chat, actions, icon, meta, selected }: Props) {
       <button
         type="button"
         className={`plain ${styles.label}`}
+        aria-label={title}
+        aria-description={chat.activity === 'running' ? '运行中' : meta}
         title={title}
         aria-current={selected ? 'page' : undefined}
         onClick={() => actions.onOpen(id)}
       >
         {icon}
         <span>{title}</span>
-        {meta && <small>{meta}</small>}
+        {meta && <small className={chat.activity ? styles.status : undefined}>{meta}</small>}
       </button>
       <ChatMenu
         chat={chat}

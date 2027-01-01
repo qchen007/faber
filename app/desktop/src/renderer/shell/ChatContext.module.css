@@ -1,0 +1,61 @@
+.context {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 14px -16px;
+  padding: 8px 14px 22px;
+  border-radius: 16px 16px 0 0;
+  border: 1px solid var(--edge);
+  background: var(--sidebar);
+  font-size: 0.93rem;
+  min-height: 62px;
+}
+.local,
+.select,
+.branch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.local,
+.branch {
+  color: var(--muted);
+}
+.local {
+  flex: none;
+  padding-right: 13px;
+  border-right: 1px solid var(--edge);
+}
+.select {
+  padding: 4px 6px;
+  min-width: 0;
+  border-radius: 6px;
+}
+.select:hover {
+  background: var(--hover);
+}
+.select b,
+.branch span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.branch,
+.context > button:last-child {
+  margin-left: auto;
+}
+.branch {
+  max-width: 43%;
+  min-width: 0;
+}
+@media (max-width: 800px) {
+  .context {
+    padding-inline: 7px;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .local {
+    padding-right: 5px;
+  }
+}

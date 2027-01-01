@@ -1,7 +1,10 @@
 import { dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { selectRoot } from '@builtin/tools/workspace/tree'
+import {bindLocalPanel} from './local-panel'
 import { z } from 'zod'
 import { identify, readText } from '@builtin/tools/workspace/read-text'
 import {
+  folderChannel,
   citationChannel,
   citationRequest,
   sourcesChannel,
@@ -26,6 +29,21 @@ export function verifyWindow(event: IpcMainInvokeEvent, window: BrowserWindow, u
 }
 
 export function bindAgent(window: BrowserWindow, url: string, runtime: ReturnType<typeof launchRuntime>) {
+  const files=bindLocalPanel(window, runtime,(event)=>verifyWindow(event,window,url))
+  ipcMain.handle(folderChannel, async (event, id: unknown) => {
+    verifyWindow(event, window, url)
+    const projectId = z.uuid().parse(id)
+    const result = await dialog.showOpenDialog(window, {
+      title: '选择项目目录 · 允许本地预览，Agent 读取和外发另行确认',
+      properties: ['openDirectory'],
+    })
+    if (result.canceled || !result.filePaths[0]) return null
+    const root = await selectRoot(result.filePaths[0])
+    verifyWindow(event, window, url)
+    const ticket=runtime.offerWorkspace(projectId, root)
+    files.offer(ticket,root)
+    return ticket
+  })
   ipcMain.handle(citationChannel, async (event, params: unknown) => {
     verifyWindow(event, window, url)
     const { artifactId, revisionId, index } = citationRequest.parse(params)
@@ -97,7 +115,10 @@ export function bindAgent(window: BrowserWindow, url: string, runtime: ReturnTyp
       if (response !== 1) return entry
       verifyWindow(event, window, url)
     }
-    return runtime.request(command)
+    const result=await runtime.request(command)
+    if(command.type==='bindWorkspace'&&result.kind==='board'&&result.binding)files.bind(command.ticket,result.binding)
+    if(command.type==='unbindWorkspace'&&result.kind==='board')files.revoke(command.bindingId)
+    return result
   })
   const unsubscribe = runtime.subscribe((event) => {
     if (!window.isDestroyed() && window.webContents.getURL() === url) {
@@ -110,5 +131,6 @@ export function bindAgent(window: BrowserWindow, url: string, runtime: ReturnTyp
     ipcMain.removeHandler(linkChannel)
     ipcMain.removeHandler(citationChannel)
     ipcMain.removeHandler(sourcesChannel)
+    ipcMain.removeHandler(folderChannel)
   })
 }

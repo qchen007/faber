@@ -1,3 +1,5 @@
+import { WorkRepository, workSchema } from './workbench'
+import type { WorkOperation } from '@faber/runtime/domain'
 import { agentSchema } from '../migrations/agent-runs'
 import { recordStep } from './action-calls'
 import type { ActionRecord, StepRecord } from '@faber/runtime/domain'
@@ -35,15 +37,17 @@ function decode(row: Record<string, unknown>): RecordEntry {
 export class SqliteRunStore implements RunStore {
   private readonly db: DatabaseSync
   readonly persistent: boolean
+  readonly work: WorkRepository
 
   constructor(file = ':memory:') {
     this.persistent = file !== ':memory:'
     this.db = new DatabaseSync(file)
+    this.work = new WorkRepository(this.db, !this.persistent)
     this.db.exec(initialSchema)
     this.db.exec(revisionSchema)
     this.transaction(() => {
       migrateDocuments(this.db)
-      this.db.exec(workspaceSchema + agentSchema)
+      this.db.exec(workSchema + workspaceSchema + agentSchema)
       // The prior worker may have terminated between cancellation and a late external receipt.
       this.db.exec(`UPDATE action_calls SET state='unknown' WHERE state='dispatchCommitted'
         AND runId IN (SELECT runId FROM runs WHERE status NOT IN ('queued','running'))`)
@@ -77,6 +81,10 @@ export class SqliteRunStore implements RunStore {
   workspace(change?: WorkspaceChange) {
     if (!change) return readWorkspace(this.db)
     return this.transaction(() => {
+      if (change.type === 'removeProject') {
+        const binding = this.work.binding(change.id)
+        if (binding) this.work.unbind(binding.bindingId, binding.generation)
+      }
       applyChange(this.db, change)
       return readWorkspace(this.db)
     })
@@ -116,17 +124,20 @@ export class SqliteRunStore implements RunStore {
     }
   }
 
-  insert({ task, run }: RecordEntry, requestId: string, operation: 'start' | 'retry', slot?: string, options?: StartOptions) {
+  insert({ task, run }: RecordEntry, requestId: string, operation: 'start' | 'retry', slot?: string, options?: StartOptions, command?: WorkOperation) {
     this.commit(run, () => {
       if (slot) {
         const claimed = this.db.prepare(`UPDATE schedules SET lastSlot=? WHERE id=? AND enabled=1
           AND (lastSlot IS NULL OR lastSlot < ?)`).run(slot, task.sessionId, slot)
         if (!claimed.changes) throw new Error('本次定时已处理')
       }
-      if (options?.initialPreferences && this.chatState(task.sessionId)) throw new UserError('会话已存在，请刷新后再发送。')
-      this.db.prepare(`INSERT INTO chats(id, title, updatedAt) VALUES (?, substr(?,1,50), ?)
+      if ((options?.initialPreferences || options?.initialProjectId) && this.chatState(task.sessionId))
+        throw new UserError('会话已存在，请刷新后再发送。')
+      if (options?.initialProjectId && !this.db.prepare('SELECT 1 FROM projects WHERE id=?').get(options.initialProjectId))
+        throw new UserError('项目已移除，请重新选择。')
+      if (run.agent?.spec.mode !== 'coding') this.db.prepare(`INSERT INTO chats(id, title, updatedAt, projectId) VALUES (?, substr(?,1,50), ?, ?)
         ON CONFLICT(id) DO UPDATE SET title=coalesce(chats.title, excluded.title), updatedAt=excluded.updatedAt`)
-        .run(task.sessionId, task.input, run.updatedAt)
+        .run(task.sessionId, task.input, run.updatedAt, options?.initialProjectId ?? null)
       if (options?.initialPreferences) savePreferences(this.db, task.sessionId, options.initialPreferences)
       if (operation === 'start') {
         this.db.prepare('INSERT INTO tasks (taskId, sessionId, input, createdAt) VALUES (?, ?, ?, ?)')
@@ -137,6 +148,7 @@ export class SqliteRunStore implements RunStore {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(run.runId, task.taskId, requestId, operation, run.status, run.text, run.sequence, run.updatedAt)
       recordStep(this.db, run)
+      this.work.insert(run, command)
       if (run.model) this.db.prepare('INSERT INTO run_models VALUES (?, ?)').run(run.runId, JSON.stringify(run.model))
       if (run.context || options) this.db.prepare('INSERT INTO run_contexts(runId, snapshot, options) VALUES (?, ?, ?)')
         .run(run.runId, run.context ? JSON.stringify(run.context) : null, options ? JSON.stringify(options) : null)
@@ -159,6 +171,12 @@ export class SqliteRunStore implements RunStore {
         WHERE runId = ? AND sequence = ?`)
         .run(run.status, run.text, run.sequence, run.updatedAt, run.runId, run.sequence - 1)
       if (result.changes !== 1) throw new Error('运行记录已变更')
+      if (record?.coding) {
+        // Keep source, diff and log payloads out of the plaintext step journal.
+        this.work.save(run, record.coding)
+        const { coding: _, ...rest } = record
+        record = rest
+      }
       recordStep(this.db, run, record)
       if (initial) {
         if (initial.runId !== run.runId || initial.version !== 1 || run.status !== 'completed') {

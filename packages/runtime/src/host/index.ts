@@ -4,6 +4,7 @@ import { revise } from '@faber/artifacts'
 import type { Executor } from '../ports/executor'
 import { sameSubmission, type HostRequest, type HostResult, type Submission } from './requests'
 import type { RunStore } from '../ports/run-store'
+import { workRequest, startWork } from './workbench'
 import { RunManager } from './runs/run-manager'
 import { markInterrupted } from './recovery'
 
@@ -25,6 +26,22 @@ export class RuntimeHost {
 
   request(command: HostRequest): HostResult {
     switch (command.type) {
+      case 'bindWorkspace':
+      case 'unbindWorkspace':
+      case 'listTasks':
+      case 'readTask':
+      case 'readChange':
+      case 'continueTask':
+      case 'reviewChange':
+      case 'applyChangeSet':
+      case 'inspectChange':
+      case 'reverseChange':
+        try {
+          return workRequest(this.store, this.manager, command)
+        } catch (error) {
+          return { kind: 'error', code: 'CONFLICT',
+            message: error instanceof UserError ? error.message : '编程任务不可用，请刷新后核对。' }
+        }
       case 'exportRevision':
       case 'pause':
       case 'resume':
@@ -125,6 +142,7 @@ export class RuntimeHost {
         return { kind: 'error', code: 'CONFLICT', message: '任务正在运行。' }
       }
       const spec=latest.run.agent?.spec
+      if (spec?.mode === 'coding') return { kind: 'error', code: 'CONFLICT', message: '请从工作台继续任务。' }
       if (spec?.mode==='agent') {
         if (spec.patch || latest.run.agent?.outcome==='unknown') {
           return {kind:'error',code:'CONFLICT',message:'请先核对写入情况，修改文件需要重新提交任务。'}
@@ -138,6 +156,9 @@ export class RuntimeHost {
       task = { taskId: crypto.randomUUID(), sessionId: command.sessionId, input: command.input, createdAt: Date.now() }
     }
     try {
+      if (command.type === 'start' && command.options?.mode === 'coding') {
+        return startWork(this.store, this.manager, task, command.requestId, command.options)
+      }
       const entry = this.manager.enqueue(task, command.requestId, command.type, slot,
         command.type === 'start' ? command.options : retryOptions)
       return { kind: 'entry', entry }

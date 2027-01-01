@@ -14,7 +14,7 @@ export function createGate(
     log(action, detail) {
       ctx.report(
         {
-          detail,
+          detail:detail.slice(0,500),
           callId: action.callId,
           approvalId: action.state === 'awaitingApproval' ? action.approvalId : undefined,
           ...(action.state === 'unknown' && { outcome: 'unknown' as const }),

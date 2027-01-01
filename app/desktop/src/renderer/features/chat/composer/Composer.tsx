@@ -1,7 +1,14 @@
-import { ApiOutlined, ArrowUpOutlined, BulbOutlined, CodeOutlined } from '@ant-design/icons'
+import {
+  ApiOutlined,
+  ArrowUpOutlined,
+  BulbOutlined,
+  CodeOutlined,
+  PlusOutlined,
+  SafetyOutlined,
+} from '@ant-design/icons'
 import type { Suggestion } from '@faber/sdk'
-import { App, Button, Checkbox, Input, type InputRef } from 'antd'
-import { useRef, useState } from 'react'
+import { App, Button, Checkbox, Input, type InputRef, Popover } from 'antd'
+import { type ReactNode, useRef, useState } from 'react'
 import { expectsName } from '../../../shared/commands'
 import { client } from '../../../state/client'
 import type { Command } from '../../../state/submission'
@@ -16,6 +23,10 @@ const shortcuts = [
 ]
 
 interface Props {
+  contextBar?: ReactNode
+  modelPicker: ReactNode
+  permission?: ReactNode
+  coding?: boolean
   sessionId: string
   toolsReady: boolean
   commands: Suggestion[]
@@ -32,6 +43,10 @@ interface Props {
 }
 
 export function Composer({
+  contextBar,
+  modelPicker,
+  permission,
+  coding,
   sessionId,
   toolsReady,
   commands,
@@ -73,12 +88,13 @@ export function Composer({
   }
   const editor = useRef<InputRef>(null)
   const [menu, setMenu] = useState<'auto' | 'all' | 'closed'>('auto')
-  const candidates = menu === 'closed' || !canSend ? [] : menu === 'all' ? commands : suggest(input, commands)
+  const candidates =
+    menu === 'closed' || !canSend || coding ? [] : menu === 'all' ? commands : suggest(input, commands)
 
   function send(value: string, source: Command['source']) {
     if (!value.trim() || !canSend || (!modelReady && !value.trimStart().startsWith('/'))) return
     setMenu('closed')
-    if (sources.length && !value.trimStart().startsWith('/')) {
+    if (sources.length && !coding && !value.trimStart().startsWith('/')) {
       if (!toolsReady || choosing) {
         void message.error('请切换到支持工具的 Chat Completions 模型。')
         return
@@ -110,6 +126,7 @@ export function Composer({
 
   return (
     <section className={styles.compose} data-welcome={empty || undefined}>
+      {empty && contextBar}
       <div className={styles.box}>
         {!!candidates.length && (
           <fieldset aria-label="命令补全" className={styles.suggestions}>
@@ -125,7 +142,7 @@ export function Composer({
             ))}
           </fieldset>
         )}
-        {!!sources.length && (
+        {!!sources.length && !coding && (
           <div className={styles.sources}>
             <strong>Agent · 本次资料</strong>
             {sources.map((s, i) => (
@@ -180,11 +197,13 @@ export function Composer({
             onChange(event.target.value)
           }}
           placeholder={
-            modelReady
-              ? '输入消息，或输入 / 使用本地命令'
-              : modelUnavailable
-                ? '模型暂不可用，输入 / 使用本地命令'
-                : '输入 / 查看本地命令，或前往设置配置模型'
+            coding
+              ? '描述要在项目中完成的工作…'
+              : modelReady
+                ? '输入消息，或输入 / 使用本地命令'
+                : modelUnavailable
+                  ? '模型暂不可用，输入 / 使用本地命令'
+                  : '输入 / 查看本地命令，或前往设置配置模型'
           }
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing) return
@@ -196,23 +215,27 @@ export function Composer({
           }}
         />
         <footer className={styles.tools}>
-          <Button
-            type="text"
-            size="small"
-            icon={<CodeOutlined />}
-            disabled={!canSend}
-            aria-expanded={!!candidates.length}
-            onClick={() => {
-              setMenu(candidates.length ? 'closed' : 'all')
-              editor.current?.focus()
-            }}
-          >
-            本地命令
-          </Button>
-          {modelReady && client.selectSources && (
+          {!coding && (
+            <Button
+              type="text"
+              size="small"
+              icon={modelReady ? <CodeOutlined /> : <PlusOutlined />}
+              title="本地命令"
+              aria-label="本地命令"
+              disabled={!canSend}
+              aria-expanded={!!candidates.length}
+              onClick={() => {
+                setMenu(candidates.length ? 'closed' : 'all')
+                editor.current?.focus()
+              }}
+            />
+          )}
+          {!coding && modelReady && client.selectSources && (
             <Button
               size="small"
               type="text"
+              aria-label="Agent 资料"
+              icon={<PlusOutlined />}
               disabled={!canSend || !toolsReady}
               loading={choosing}
               title={
@@ -221,11 +244,21 @@ export function Composer({
                   : '需要支持工具调用的 Chat Completions 模型'
               }
               onClick={chooseSources}
-            >
-              Agent 资料
-            </Button>
+            />
           )}
-          {modelReady && <ContextMenu {...context} disabled={!canSend} empty={empty} />}
+          {permission ?? (
+            <Popover
+              trigger="click"
+              title="默认权限"
+              content={<p>仅使用选定的资料。读取、外发和写入需另行确认。</p>}
+            >
+              <Button size="small" type="text" icon={<SafetyOutlined />}>
+                默认权限
+              </Button>
+            </Popover>
+          )}
+          {!coding && modelReady && <ContextMenu {...context} disabled={!canSend} empty={empty} />}
+          {modelPicker}
           <Button
             aria-label="发送"
             type="primary"
@@ -237,7 +270,7 @@ export function Composer({
           />
         </footer>
       </div>
-      {empty && (
+      {empty && !coding && !modelReady && (
         <div className={styles.shortcuts}>
           {shortcuts
             .filter(

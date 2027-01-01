@@ -1,5 +1,5 @@
 :root {
-  --chat-width: min(712px, 87%);
+  --chat-width: min(816px, calc(100% - 48px));
   --page-width: min(780px, 88%);
   --gap-sm: 8px;
   --gap: 12px;
@@ -29,6 +29,16 @@ pre {
   color: inherit;
   font: inherit;
   cursor: pointer;
+}
+.resource-link {
+  color: var(--accent);
+  padding: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.resource-link:hover {
+  text-decoration: underline;
 }
 .plain:focus-visible {
   outline: 2px solid var(--accent);

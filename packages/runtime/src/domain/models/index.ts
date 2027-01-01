@@ -140,6 +140,7 @@ export const modelRef = z.strictObject({
 export type ModelRef = z.infer<typeof modelRef>
 
 export const modelRoute = z.strictObject({
+  tools:z.boolean().optional(),
   ref: modelRef,
   contextWindow: z.int().positive(),
   outputTokens: z.int().positive(),

@@ -1,0 +1,125 @@
+import {
+  isActive,
+  UserError,
+  type CodingOptions,
+  type Task,
+  type WorkCommand,
+  type CodingSpec,
+} from '../domain'
+import type { RunStore } from '../ports/run-store'
+import type { HostResult } from './requests'
+import type { RunManager } from './runs/run-manager'
+
+function available(store: RunStore) {
+  if (!store.work) throw new UserError('工作台不可用。')
+  return store.work
+}
+export function startWork(
+  store: RunStore,
+  manager: RunManager,
+  task: Task,
+  requestId: string,
+  options: CodingOptions,
+): HostResult {
+  const work = available(store)
+  if (work.active()) throw new UserError('已有编程任务运行中。')
+  if (store.chatState(task.sessionId) || store.conversation(task.sessionId).length)
+    throw new UserError('请使用独立的任务会话。')
+  work.root(options)
+  const spec: CodingSpec = { ...options, purpose: 'work', changeId: null }
+  return {
+    kind: 'entry',
+    entry: manager.enqueue(task, requestId, 'start', undefined, options, undefined, { spec }),
+  }
+}
+
+export function workRequest(store: RunStore, manager: RunManager, cmd: WorkCommand): HostResult {
+  const work = available(store)
+  const board = (id: string): HostResult => ({
+    kind: 'board',
+    binding: work.binding(id),
+    entries: work.tasks(id).map((key) => store.latest(key)!),
+  })
+  switch (cmd.type) {
+    case 'listTasks':
+      return board(cmd.projectId)
+    case 'bindWorkspace':
+      work.bind(cmd.projectId, cmd.ticket)
+      return board(cmd.projectId)
+    case 'unbindWorkspace': {
+      const id = work.project(cmd.bindingId)
+      work.unbind(cmd.bindingId, cmd.generation)
+      return board(id)
+    }
+    case 'readChange':
+      return { kind: 'change', change: work.change(cmd.taskId, cmd.changeId) }
+  }
+  const taskId = cmd.taskId
+  const latest = store.latest(taskId)
+  const old = latest?.run.agent?.spec
+  if (!latest || old?.mode !== 'coding') throw new UserError('未找到编程任务。')
+  const read = (): HostResult => ({
+    kind: 'work',
+    entries: work.runs(taskId).map((key) => store.find(key)!),
+    detail: work.detail(taskId),
+  })
+  if (cmd.type === 'readTask') return read()
+  const prev = work.previous(cmd)
+  if (prev) return cmd.type === 'reviewChange' ? read() : { kind: 'entry', entry: store.find(prev)! }
+  const detail = work.detail(taskId)
+  const version = detail.versions.at(-1)
+  if (
+    isActive(latest.run.status) ||
+    cmd.fromRunId !== latest.run.runId ||
+    cmd.changeId !== (version?.changeId ?? null)
+  )
+    throw new UserError('任务或候选已变化，请刷新后重新审查。')
+  const writes = detail.receipts.filter((x) => x.changeId === cmd.changeId)
+  const pending = writes.some((x) => ['unknown', 'dispatchCommitted'].includes(x.state))
+  const applied = writes.some((x) => ['succeeded', 'reviewed'].includes(x.state))
+  if (cmd.type !== 'inspectChange' && (pending || detail.decision === 'discarded'))
+    throw new UserError('先核对写入，或重新创建已丢弃的任务。')
+  if (applied && !['inspectChange', 'reverseChange'].includes(cmd.type))
+    throw new UserError('该版本已执行写入，请先核对磁盘。')
+  if (cmd.type === 'reviewChange') {
+    if (cmd.reviewId !== detail.reviewId) throw new UserError('审查决定已更新，请重新确认。')
+    work.root(old)
+    work.review(cmd)
+    return read()
+  }
+  if (work.active()) throw new UserError('已有编程任务运行中。')
+  work.root(old)
+  if (cmd.type === 'applyChangeSet') {
+    if (!store.persistent) throw new UserError('临时模式只预览。请启用本机历史以保留写入回执。')
+    if (detail.decision !== 'accepted') throw new UserError('请先审查并接受此版本。')
+  }
+  if (cmd.type === 'reverseChange' && (!applied || version?.reverse))
+    throw new UserError('没有可撤销的写入。')
+  if (
+    cmd.type === 'continueTask' &&
+    (version?.reverse || !detail.checkpoint || detail.checkpoint.changeId !== cmd.changeId)
+  )
+    throw new UserError('没有与当前候选一致的已闭合检查点，请重新创建任务。')
+  const purpose = (
+    {
+      applyChangeSet: 'apply',
+      continueTask: 'continue',
+      inspectChange: 'inspect',
+      reverseChange: 'reverse',
+    } as const
+  )[cmd.type]
+  const spec: CodingSpec = {
+    ...old,
+    purpose,
+    fromRunId: cmd.fromRunId,
+    changeId: cmd.changeId,
+    feedback: cmd.type === 'continueTask' ? cmd.feedback : undefined,
+  }
+  return {
+    kind: 'entry',
+    entry: manager.enqueue(latest.task, cmd.requestId, 'retry', undefined, undefined, undefined, {
+      spec,
+      command: cmd,
+    }),
+  }
+}

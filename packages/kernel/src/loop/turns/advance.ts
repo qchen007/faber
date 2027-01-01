@@ -1,11 +1,17 @@
 import type { LoopFrame, ModelResponse, NextStep, ToolIntent } from '../../ports/agent'
 
-export function advance(frame: LoopFrame, now: number, response?: ModelResponse): NextStep {
+export function advance(
+  frame: LoopFrame,
+  now: number,
+  response?: ModelResponse,
+  limits = { turns: 8, tools: 16 },
+): NextStep {
   if (frame.cancelled || now >= frame.deadlineAt) return { kind: 'stop', reason: '已取消或超过时限。' }
   if (response && !response.calls.length) return { kind: 'proposeDelivery', text: response.text }
-  if (frame.turns >= 8 || frame.tokensLeft <= 0) return { kind: 'stop', reason: '已达到运行预算上限。' }
+  if (frame.turns >= limits.turns || frame.tokensLeft <= 0)
+    return { kind: 'stop', reason: '已达到运行预算上限。' }
   if (response) return { kind: 'requestTools', calls: response.calls }
-  return { kind: 'requestModel', finalOnly: frame.turns === 7 || frame.tools >= 16 }
+  return { kind: 'requestModel', finalOnly: frame.turns === limits.turns - 1 || frame.tools >= limits.tools }
 }
 
 export function joinResults(intents: ToolIntent[], results: { id: string; content: string }[]) {

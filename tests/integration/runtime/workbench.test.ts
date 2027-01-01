@@ -1,0 +1,353 @@
+import { expect, test, onTestFinished, vi } from 'vitest'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { randomBytes } from 'node:crypto'
+import { SqliteRunStore } from '@faber/adapters/storage'
+import { createDesktopHost } from '@desktop/runtime/bootstrap/execution'
+import { agentExecutor } from '@desktop/runtime/bootstrap/agent'
+import { PrivateClient } from '@desktop/runtime/gateway/private'
+import { createClient, isActive, type Entry, type CodingOptions } from '@faber/sdk'
+import { selectRoot } from '@builtin/tools/workspace/tree'
+import { protocolCommand } from '@faber/protocol'
+import type { Challenge } from '@faber/actions'
+
+const id = () => crypto.randomUUID()
+
+function setup(persistent = true) {
+  const dir = mkdtempSync(join(tmpdir(), 'workbench-test-'))
+  const path = join(dir, 'project')
+  mkdirSync(path)
+  writeFileSync(join(path, 'main.ts'), 'const value="private-snippet"')
+  const db = persistent ? join(dir, 'history.sqlite') : undefined,
+    key = randomBytes(32)
+  const modelId = id(),
+    projectId = id(),
+    connectionId = id()
+  const calls: [string, unknown][] = []
+  let allow = (_c: Challenge) => true
+  const sent: string[] = []
+  let prepared = ''
+  const bridge = new PrivateClient((request) => {
+    let value: unknown
+    switch (request.method) {
+      case 'approve':
+        value = { ...request.input, choice: allow(request.input) ? 'once' : 'deny' }
+        break
+      case 'prepare':
+        prepared = JSON.stringify(request.input.input)
+        value = {
+          handle: 'h',
+          digest: 'digest',
+          url: 'https://example.test',
+          model: 'test',
+          outputTokens: 1024,
+          estimate: 1000,
+        }
+        break
+      case 'generate': {
+        sent.push(prepared)
+        const c = calls.shift()
+        value = {
+          usage: 200,
+          text: c ? '' : '完成',
+          calls: c ? [{ id: id(), name: c[0], arguments: JSON.stringify(c[1]) }] : [],
+        }
+        break
+      }
+      default:
+        throw Error('unexpected')
+    }
+    queueMicrotask(() => bridge.receive({ id: request.id, value }))
+  })
+  function init() {
+    const store = new SqliteRunStore(db)
+    store.work.unlock(key)
+    const host = createDesktopHost(
+      store,
+      undefined,
+      () => ({
+        tools: true,
+        ref: { id: modelId, connectionId, name: 'test', revision: 1 },
+        contextWindow: 65536,
+        outputTokens: 1024,
+      }),
+      agentExecutor(bridge, store.work),
+    )
+    const client = createClient({
+      request: async (cmd) => host.request(protocolCommand.parse(cmd)),
+      pickWorkspace: async (project) => {
+        const token = id()
+        store.work.offer(project, token, await selectRoot(path))
+        return token
+      },
+    })
+    return { store, host, client }
+  }
+  let state = init()
+  onTestFinished(() => {
+    state.store.close()
+    rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
+  })
+  async function bind() {
+    const b = (await state.client.pickWorkspace(projectId))!.binding!
+    return {
+      mode: 'coding' as const,
+      intent: 'edit' as const,
+      modelId,
+      bindingId: b.bindingId,
+      generation: b.generation,
+      acceptance: '',
+    }
+  }
+  async function finish(entry: Entry) {
+    const runId = entry.run.runId
+    await expect
+      .poll(() => isActive(state.store.find(runId)!.run.status), { interval: 10, timeout: 5000 })
+      .toBe(false)
+    return state.store.find(runId)!.run
+  }
+  return {
+    path,
+    db,
+    bind,
+    finish,
+    calls,
+    sent,
+    projectId,
+    get client() {
+      return state.client
+    },
+    get store() {
+      return state.store
+    },
+    restart() {
+      state.store.close()
+      state = init()
+    },
+    deny(fn: typeof allow) {
+      allow = (c) => !fn(c)
+    },
+  }
+}
+const edit = ['proposeEdits', { edits: [{ path: 'main.ts', before: 'value', after: 'name' }] }] as [
+  string,
+  unknown,
+]
+test('W1 票据一次性，项目与根代次分开，未授权重启及换根拒绝旧任务', async () => {
+  const f = setup()
+  const ticket = id()
+  f.store.work.offer(f.projectId, ticket, await selectRoot(f.path))
+  const first = f.store.work.bind(f.projectId, ticket)
+  expect(() => f.store.work.bind(f.projectId, ticket)).toThrow()
+  expect(() => f.store.work.bind(f.projectId, id())).toThrow()
+  f.restart()
+  expect((await f.client.listTasks(f.projectId)).binding).toMatchObject({ authorized: false })
+  expect(() => f.store.work.root(first)).toThrow()
+  const b = await f.bind()
+  expect(b.bindingId).toBe(first.bindingId)
+  const nested = join(f.path, 'other')
+  mkdirSync(nested)
+  const t = id()
+  f.store.work.offer(f.projectId, t, await selectRoot(nested))
+  const second = f.store.work.bind(f.projectId, t)
+  expect(second.generation).toBe(first.generation + 1)
+  expect(() => f.store.work.root(first)).toThrow()
+  await f.client.unbindWorkspace(second.bindingId, second.generation)
+  expect((await f.client.listTasks(f.projectId)).binding).toBeUndefined()
+})
+
+test('W2 只读任务通过搜索定位 Faber 存储与回归测试，修改与检查工具不可见', async () => {
+  const f = setup()
+  for (const file of [
+    'packages/adapters/storage/sqlite/repositories/workspace.ts',
+    'tests/integration/runtime/workspace.test.ts',
+  ]) {
+    mkdirSync(join(f.path, file, '..'), { recursive: true })
+    copyFileSync(file, join(f.path, file))
+  }
+  f.calls.push(
+    ['search', { query: 'searchChats' }],
+    ['search', { query: 'client.search' }],
+    ['read', { path: 'packages/adapters/storage/sqlite/repositories/workspace.ts', start: 40, count: 15 }],
+    edit,
+  )
+  const opts: CodingOptions = { ...(await f.bind()), intent: 'analyze' }
+  const entry = await f.client.start('分析项目名称搜索需要修改的代码和测试', id(), id(), opts)
+  expect((await f.finish(entry)).status).toBe('completed')
+  const result = await f.client.readTask(entry.task.taskId)
+  expect(result.detail.versions).toEqual([])
+  expect(result.detail.evidence[0]?.text).toContain('searchChats')
+  expect(f.sent[2]).toContain('tests/integration/runtime/workspace.test.ts')
+  expect(JSON.parse(f.sent[0]!).tools.map((t: { function: { name: string } }) => t.function.name)).toEqual([
+    'list',
+    'search',
+    'read',
+  ])
+  expect(f.sent.at(-1)).toContain('TOOL_UNAVAILABLE')
+  expect(readFileSync(join(f.path, 'main.ts'), 'utf8')).toContain('const value')
+})
+test('W2 拒绝携带片段的请求时不向模型发送被拒绝的原文', async () => {
+  const f = setup()
+  f.calls.push(['read', { path: 'main.ts' }])
+  f.deny((c) => c.title.includes('发送') && c.detail.includes('private-snippet'))
+  const entry = await f.client.start('判断变量含义', id(), id(), await f.bind())
+  expect((await f.finish(entry)).status).toBe('failed')
+  expect(f.sent).toHaveLength(1)
+  expect(f.sent[0]).not.toContain('private-snippet')
+})
+
+test('W3/W5 任务去重、存储加密、重启继续、审查旧版本拒绝、应用去重', async () => {
+  const f = setup()
+  const opts = await f.bind()
+  const request = id(),
+    session = id()
+  f.calls.push(['read', { path: 'main.ts' }], edit)
+  const entry = await f.client.start('改名', session, request, opts)
+  expect((await f.client.start('改名', session, request, opts)).run.runId).toBe(entry.run.runId)
+  await expect(f.client.start('改名', session, request, { ...opts, intent: 'review' })).rejects.toThrow()
+  expect((await f.finish(entry)).status).toBe('completed')
+  const taskId = entry.task.taskId
+  const changeId = (await f.client.readTask(taskId)).detail.versions[0]!.changeId
+  const old = { taskId, changeId, fromRunId: entry.run.runId }
+  await f.client.reviewChange({
+    ...old,
+    requestId: id(),
+    type: 'reviewChange',
+    reviewId: null,
+    decision: 'returned',
+  })
+  f.restart()
+  expect(readFileSync(f.db!).includes(Buffer.from('private-snippet'))).toBe(false)
+  expect((await f.client.workspace()).chats).toEqual([])
+  expect((await f.client.readChange(taskId, changeId)).files[0]!.after).toContain('const name')
+  await expect(
+    f.client.runWork({ ...old, requestId: id(), type: 'continueTask', feedback: '' }),
+  ).rejects.toThrow()
+  await f.bind()
+  f.calls.push(
+    ['read', { path: 'main.ts' }],
+    ['proposeEdits', { edits: [{ path: 'main.ts', before: 'name', after: 'label' }] }],
+  )
+  const next = await f.client.runWork({
+    ...old,
+    requestId: id(),
+    type: 'continueTask',
+    feedback: '再改为 label',
+  })
+  expect((await f.finish(next)).status).toBe('completed')
+  const detail = (await f.client.readTask(taskId)).detail
+  expect(detail.versions).toHaveLength(2)
+  const current = { taskId, changeId: detail.versions[1]!.changeId, fromRunId: next.run.runId }
+  await expect(
+    f.client.reviewChange({
+      ...old,
+      requestId: id(),
+      type: 'reviewChange',
+      reviewId: null,
+      decision: 'accepted',
+    }),
+  ).rejects.toThrow()
+  const apply = { ...current, requestId: id(), type: 'applyChangeSet' as const }
+  await expect(f.client.runWork(apply)).rejects.toThrow()
+  await f.client.reviewChange({
+    ...current,
+    requestId: id(),
+    type: 'reviewChange',
+    reviewId: null,
+    decision: 'accepted',
+  })
+  const result = await f.client.runWork(apply)
+  expect((await f.finish(result)).status).toBe('completed')
+  expect((await f.client.runWork(apply)).run.runId).toBe(result.run.runId)
+  await expect(f.client.runWork({ ...apply, requestId: id(), fromRunId: result.run.runId })).rejects.toThrow()
+  expect(readFileSync(join(f.path, 'main.ts'), 'utf8')).toBe('const label="private-snippet"')
+  expect((await f.client.readTask(taskId)).detail.receipts).toHaveLength(1)
+})
+
+test.each([true, false])('W3/W5 丢弃与临时模式不会写回 persistent=%s', async (persistent) => {
+  const f = setup(persistent)
+  f.calls.push(['read', { path: 'main.ts' }], edit)
+  const entry = await f.client.start('改名', id(), id(), await f.bind())
+  expect((await f.finish(entry)).status).toBe('completed')
+  const taskId = entry.task.taskId
+  const changeId = (await f.client.readTask(taskId)).detail.versions[0]!.changeId
+  const target = { taskId, changeId, fromRunId: entry.run.runId }
+  await f.client.reviewChange({
+    ...target,
+    type: 'reviewChange',
+    reviewId: null,
+    requestId: id(),
+    decision: persistent ? 'discarded' : 'accepted',
+  })
+  await expect(f.client.runWork({ ...target, type: 'applyChangeSet', requestId: id() })).rejects.toThrow()
+  expect(readFileSync(join(f.path, 'main.ts'), 'utf8')).toContain('const value')
+})
+
+test('W5 首个文件写入，第二个派发登记后丢失确认，重启不重复写回', async () => {
+  const f = setup()
+  const opts = await f.bind()
+  writeFileSync(join(f.path, 'next.ts'), 'const other=123')
+  f.calls.push(
+    ['read', { path: 'main.ts' }],
+    ['read', { path: 'next.ts' }],
+    [
+      'proposeEdits',
+      {
+        edits: [
+          { path: 'main.ts', before: 'value', after: 'renamed' },
+          { path: 'next.ts', before: '123', after: '456' },
+        ],
+      },
+    ],
+  )
+  const entry = await f.client.start('修改两个文件', id(), id(), opts)
+  await f.finish(entry)
+  const taskId = entry.task.taskId
+  const changeId = (await f.client.readTask(taskId)).detail.versions.at(-1)!.changeId
+  const ref = { taskId, fromRunId: entry.run.runId, changeId }
+  const accept = {
+    ...ref,
+    type: 'reviewChange' as const,
+    reviewId: null,
+    decision: 'accepted' as const,
+    requestId: id(),
+  }
+  await f.client.reviewChange(accept)
+  await f.client.reviewChange(accept)
+  await expect(f.client.reviewChange({ ...accept, requestId: id(), decision: 'returned' })).rejects.toThrow(
+    '决定已更新',
+  )
+  const update = f.store.update.bind(f.store)
+  vi.spyOn(f.store, 'update').mockImplementation((run, rev, record) => {
+    update(run, rev, record)
+    if (record?.action?.key === 'file-1' && record.action.state === 'dispatchCommitted')
+      throw Error('lost ack')
+  })
+  const request = { ...ref, type: 'applyChangeSet' as const, requestId: id() }
+  const applied = await f.client.runWork(request)
+  expect((await f.finish(applied)).status).toBe('interrupted')
+  f.restart()
+  const { detail } = await f.client.readTask(taskId)
+  expect(detail.receipts.map((r) => r.state)).toEqual(['succeeded', 'unknown'])
+  expect((await f.client.runWork(request)).run.runId).toBe(applied.run.runId)
+  await f.bind()
+  await expect(f.client.unbindWorkspace(opts.bindingId, opts.generation)).rejects.toThrow()
+  const check = await f.client.runWork({
+    ...ref,
+    type: 'inspectChange',
+    fromRunId: applied.run.runId,
+    requestId: id(),
+  })
+  expect((await f.finish(check)).status).toBe('completed')
+  expect((await f.client.readTask(taskId)).detail.comparison.map((x) => x.state)).toEqual([
+    'candidate',
+    'base',
+  ])
+  await f.client.reconcileCall(applied.run.runId, detail.receipts[1]!.callId)
+  expect((await f.client.readTask(taskId)).detail.receipts.map((r) => r.state)).toEqual([
+    'succeeded',
+    'reviewed',
+  ])
+  expect(readFileSync(join(f.path, 'next.ts'), 'utf8')).toContain('123')
+})

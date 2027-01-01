@@ -11,10 +11,11 @@ interface Props {
   project: Project
   chats: Chat[]
   files: DraftSummary[]
-  onCreateChat(projectId: string, id: string): Promise<boolean>
+  onCreateChat(projectId: string): void
   onSave(project: Project): Promise<boolean>
   onRemove(id: string): Promise<boolean>
   onOpenDraft(id: string): void
+  onWorkbench(): void
 }
 
 export function ProjectView({
@@ -26,19 +27,16 @@ export function ProjectView({
   onSave,
   onRemove,
   onOpenDraft,
+  onWorkbench,
 }: Props) {
   const { modal } = App.useApp()
   const nameDialog = useNameDialog()
-  async function createChat() {
-    const id = crypto.randomUUID()
-    if (await onCreateChat(project.id, id)) actions.onOpen(id)
-  }
   return (
     <section className={styles.page}>
       <div className={styles.title}>
         <FolderOpenOutlined />
         <h1>{project.name}</h1>
-        <Button icon={<PlusOutlined />} type="primary" onClick={createChat}>
+        <Button icon={<PlusOutlined />} type="primary" onClick={() => onCreateChat(project.id)}>
           在项目中新建聊天
         </Button>
         <Dropdown
@@ -72,6 +70,9 @@ export function ProjectView({
           <Button type="text" aria-label="项目选项" icon={<MoreOutlined />} />
         </Dropdown>
       </div>
+      <Button icon={<FolderOpenOutlined />} onClick={onWorkbench}>
+        打开编程工作台
+      </Button>
       <h2>
         聊天 <small>{chats.length}</small>
       </h2>
@@ -86,7 +87,7 @@ export function ProjectView({
       ))}
       {!chats.length && <p className={styles.empty}>在这里开始聊天，或从侧栏将已有聊天移入项目。</p>}
       <h2>
-        项目文件 <small>{files.length}</small>
+        草稿 <small>{files.length}</small>
       </h2>
       <DraftList drafts={files} onOpenDraft={onOpenDraft} />
       {!files.length && <p className={styles.empty}>项目内聊天和定时任务生成的草稿会显示在这里。</p>}

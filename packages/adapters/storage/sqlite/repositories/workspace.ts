@@ -28,6 +28,7 @@ export function schedules(db: DatabaseSync) {
 }
 
 export function readWorkspace(db: DatabaseSync) {
+  const active = activeChats(db)
   const chats = db.prepare(`SELECT id, coalesce(title, '新聊天') title, projectId, pinned, archived, c.updatedAt,
     s.preferences, s.contextStartTaskId FROM chats c LEFT JOIN chat_settings s ON s.sessionId=c.id
     ORDER BY pinned DESC, c.updatedAt DESC, c.rowid DESC`).all()
@@ -36,10 +37,14 @@ export function readWorkspace(db: DatabaseSync) {
     FROM revisions v JOIN runs r ON r.runId=v.runId JOIN tasks t ON t.taskId=r.taskId
     WHERE v.version=(SELECT max(version) FROM revisions WHERE artifactId=v.artifactId)
     ORDER BY v.createdAt DESC, v.rowid DESC`).all()
+  const lastCoding=db.prepare(`SELECT w.projectId,r.updatedAt FROM work_runs w JOIN runs r USING(runId)
+    JOIN projects p ON w.projectId=p.id ORDER BY r.updatedAt DESC,r.rowid DESC LIMIT 1`).get()
   return workspace.parse({
+    ...(lastCoding&&{lastCoding}),
     projects: db.prepare('SELECT * FROM projects ORDER BY rowid DESC').all(),
     chats: chats.map(({ preferences, contextStartTaskId, ...row }) => ({
       ...row, ...readPreferences({ preferences, contextStartTaskId }), pinned: !!row.pinned, archived: !!row.archived,
+      ...(active.has(row.id) && { activity: active.get(row.id) }),
     })),
     schedules: schedules(db).map(({ lastSlot: _slot, ...item }) => item),
     drafts,
@@ -133,4 +138,13 @@ export function applyChange(db: DatabaseSync, change: WorkspaceChange) {
       db.prepare('DELETE FROM chats WHERE id=?').run(id)
     }
   }
+}
+
+function activeChats(db: DatabaseSync) {
+  return new Map(db.prepare(`SELECT t.sessionId, CASE
+    WHEN json_extract(a.snapshot,'$.approvalId') IS NOT NULL THEN 'approval'
+    WHEN json_extract(a.snapshot,'$.phase')='paused' THEN 'paused'
+    ELSE 'running' END activity FROM runs r JOIN tasks t USING(taskId)
+    LEFT JOIN agent_runs a USING(runId) WHERE r.status IN ('queued','running')`)
+    .all().map(row => [row.sessionId, row.activity]))
 }

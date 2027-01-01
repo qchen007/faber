@@ -1,4 +1,6 @@
 .tree {
+  border-top: 1px solid var(--edge);
+  margin-top: 10px;
   flex: 1;
   min-height: 68px;
   overflow-y: auto;
@@ -14,8 +16,17 @@
   height: 32px;
   margin: 19px 0 3px;
 }
-.tree h2 button {
-  margin-left: auto;
+.projectHeader {
+  display: flex;
+  align-items: center;
+  padding-right: 6px;
+  margin-top: 11px;
+}
+.projectHeader h2 {
+  margin: 0 auto 0 0;
+}
+.projectHeader button {
+  margin-left: 4px;
   color: var(--muted);
 }
 .empty,
@@ -42,6 +53,17 @@
   border-radius: 8px;
   padding-right: 6px;
   min-height: 36px;
+}
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+.folder > button:last-child {
+  color: var(--muted);
+  flex-shrink: 0;
 }
 .folder:hover,
 .empty:hover {

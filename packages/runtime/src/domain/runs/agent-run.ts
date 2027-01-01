@@ -1,3 +1,4 @@
+import { codingSpec, type WorkStep } from '../coding'
 import { z } from 'zod'
 
 export const exportRef = z.strictObject({ artifactId: z.uuid(), revisionId: z.uuid() })
@@ -35,7 +36,7 @@ export const agentProgress = z.strictObject({
   outcome: z.enum(['complete', 'partial', 'unknown', 'reviewed']).optional(),
 })
 export const agentRun = agentProgress.extend({
-  spec: z.discriminatedUnion('mode', [agentOptions, exportRef.extend({ mode: z.literal('export') })]),
+  spec: z.discriminatedUnion('mode', [agentOptions, codingSpec, exportRef.extend({ mode: z.literal('export') })]),
   deadlineAt: z.int(),
 })
 export type AgentRun = z.infer<typeof agentRun>
@@ -67,6 +68,7 @@ export interface ActionRecord {
   evidence?: string
 }
 export interface StepRecord {
+  coding?: WorkStep
   control?: { type: 'pause' | 'resume'; requestId: string; expectedControlVersion: number }
   action?: ActionRecord
   manifest?: { version: number; digest: string; sources: string[]; reserved: number }

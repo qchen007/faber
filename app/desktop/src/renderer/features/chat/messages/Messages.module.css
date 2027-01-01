@@ -24,17 +24,6 @@
   border-radius: 16px;
   background: var(--surface);
 }
-.author {
-  overflow-wrap: anywhere;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-weight: 600;
-  margin-bottom: 9px;
-}
-.author svg {
-  width: 22px;
-}
 .user {
   background: var(--bubble);
   margin: 0 0 20px auto;

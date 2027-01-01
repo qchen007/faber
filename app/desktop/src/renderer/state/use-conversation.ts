@@ -56,9 +56,14 @@ export function useConversation(refreshWorkspace: () => Promise<unknown>) {
       .join(','),
   )
   const notify = useMemo(() => watchEvents(running, client.events, () => void load()), [running, load])
+  const blocked = useRef(new Set<string>())
   const receive = useEffectEvent((event: RunEvent) => {
     // A clock trigger can finish outside the current conversation.
-    if (!isActive(event.status)) void refreshWorkspace()
+    const waiting =
+      isActive(event.status) && !!(event.progress?.approvalId || event.progress?.phase === 'paused')
+    if (!isActive(event.status) || waiting !== blocked.current.has(event.runId)) void refreshWorkspace()
+    if (waiting) blocked.current.add(event.runId)
+    else blocked.current.delete(event.runId)
     if (running.some((run) => run.runId === event.runId)) void notify(event)
     else if (!isActive(event.status) || event.progress) void load()
   })
@@ -73,7 +78,7 @@ export function useConversation(refreshWorkspace: () => Promise<unknown>) {
   async function cancel(runId: string) {
     try {
       await client.cancel(runId)
-      await load()
+      await Promise.all([load(), refreshWorkspace()])
     } catch (cause) {
       void message.error(explain(cause))
     }

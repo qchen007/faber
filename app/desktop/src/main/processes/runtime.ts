@@ -1,3 +1,5 @@
+import { workKey } from '../approvals/workspace-key'
+import type { RootGrant } from '@faber/runtime/domain'
 import { ResourcePicker } from '../approvals/resource-picker'
 import { handlePrivate } from '../approvals/private'
 import { randomUUID } from 'node:crypto'
@@ -14,10 +16,11 @@ const unavailable = {
   message: '运行进程不可用，请重新启动 Faber。',
 } as const
 
-export function launchRuntime(models: ModelService) {
+export function launchRuntime(models: ModelService, retain = false) {
   const resources = new ResourcePicker()
-  const database =
-    process.env.FABER_PERSIST_HISTORY === '1' ? join(app.getPath('userData'), 'history.sqlite') : ':memory:'
+  const persistent =
+    process.env.FABER_PERSIST_HISTORY === undefined ? retain : process.env.FABER_PERSIST_HISTORY === '1'
+  const database = persistent ? join(app.getPath('userData'), 'history.sqlite') : ':memory:'
   const worker = utilityProcess.fork(join(import.meta.dirname, 'worker.js'), [database])
   const pending = new Map<string, (result: Response) => void>()
   const events = new RunEvents()
@@ -26,6 +29,12 @@ export function launchRuntime(models: ModelService) {
     if (!stopped) worker.postMessage({ inference })
   }
   send(models.selection())
+  if (database !== ':memory:')
+    void workKey(app.getPath('userData'))
+      .then((key) => {
+        if (key && !stopped) worker.postMessage({ workKey: key })
+      })
+      .catch(() => {})
 
   worker.on('message', (data) => {
     if (data?.privateRequest) {
@@ -64,6 +73,11 @@ export function launchRuntime(models: ModelService) {
 
   return {
     resources,
+    offerWorkspace(projectId: string, root: RootGrant) {
+      const ticket = randomUUID()
+      worker.postMessage({ workspaceOffer: { projectId, ticket, root } })
+      return ticket
+    },
     progress: models.subscribe.bind(models),
     async configure(command: ModelCommand) {
       const result = await models.request(command)

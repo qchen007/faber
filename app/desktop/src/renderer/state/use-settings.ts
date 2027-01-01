@@ -78,6 +78,7 @@ export function useSettings(initial: Awaited<ReturnType<typeof loadSettings>>) {
     error,
     warning,
     changeAppearance,
+    setPersistHistory: (persistHistory: boolean) => update({ persistHistory }),
     setEnterToSend: (enterToSend: boolean) => update({ enterToSend }),
     retry: () => failed.current && send(failed.current),
     reset: () => send({ type: 'resetAppearance' }),
