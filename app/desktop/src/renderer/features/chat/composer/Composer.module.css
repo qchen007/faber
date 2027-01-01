@@ -1,4 +1,5 @@
 .compose {
+  container: composer / inline-size;
   flex-shrink: 0;
   width: var(--chat-width);
   margin: 0 auto 24px;
@@ -122,10 +123,32 @@
   gap: 4px;
   justify-content: flex-start;
 }
-.tools > :last-child {
+.send {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  max-width: min(100%, 270px);
+  min-width: 0;
+}
+.send > :first-child {
+  max-width: calc(100% - 42px);
+}
+.send > :last-child {
   flex: none;
 }
-.tools > button[title="打开模型设置"] {
-  margin-left: auto;
-  max-width: 52%;
+@container composer (max-width: 495px) {
+  .tools .context {
+    margin-left: 0;
+  }
+  .usage {
+    display: none;
+  }
+  .box {
+    padding: 10px;
+  }
+  .tools,
+  .send {
+    gap: 2px;
+  }
 }

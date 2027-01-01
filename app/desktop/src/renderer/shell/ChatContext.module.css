@@ -41,13 +41,42 @@
   white-space: nowrap;
   font-weight: 500;
 }
-.branch,
-.context > button:last-child {
+.directory {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 4px;
+}
+.context .directory {
   margin-left: auto;
+  max-width: 58%;
 }
 .branch {
-  max-width: 43%;
   min-width: 0;
+}
+.branch > span:not(:global(.anticon)) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.context[data-existing] {
+  background: transparent;
+  padding: 0;
+  margin: 0 8px 5px;
+  border: 0;
+  min-height: 0;
+}
+.context[data-existing] .local {
+  display: none;
+}
+@container split (max-width: 950px) {
+  .context {
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .context .directory {
+    max-width: 100%;
+  }
 }
 @media (max-width: 800px) {
   .context {

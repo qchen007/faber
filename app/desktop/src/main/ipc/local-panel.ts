@@ -64,7 +64,7 @@ export function bindLocalPanel(
       async function check() {
         verify(event)
         if (target.kind === 'project') {
-          const board = await runtime.request({ type: 'listTasks', projectId: target.projectId })
+          const board = await runtime.request({ type: 'listTasks', projectId: target.projectId, bindingOnly: true })
           if (
             board.kind !== 'board' ||
             !board.binding?.authorized ||

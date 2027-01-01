@@ -58,6 +58,7 @@ export function useRuntime(onAccepted: (request: Submission) => void) {
     progress: conversation.progress,
     loading,
     cancel: conversation.cancel,
+    refreshConversation: load,
     canSubmit,
     canSend: canSubmit && !loading && !running,
     retry: (taskId: string) => submission.submit({ source: 'retry', sessionId: active, taskId }),

@@ -44,7 +44,8 @@ export class WorkerModels {
     signal.addEventListener('abort', abort, { once: true })
     try {
       signal.throwIfAborted()
-      this.send({ kind: 'generate', runId, model, sessionId, ...prompt, estimatedTokens: run.context?.estimatedTokens })
+      this.send({ kind: 'generate', runId, model, sessionId, ...prompt, estimatedTokens: run.context?.estimatedTokens,
+        ...(run.context?.codingHistory && { codingHistory: true }) })
       for (;;) {
         if (!queue.length)
           await new Promise<void>((resolve) => {

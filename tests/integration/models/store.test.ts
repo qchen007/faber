@@ -82,6 +82,12 @@ test('旧连接授权只覆盖单条消息，历史授权按会话、连接版�
   await send()
   expect(fetch).toHaveBeenCalledTimes(3)
   expect(await service.request({ type: 'list' })).toMatchObject({ catalog: { connections: [{ historyApproved: true }] } })
+  await service.handle({
+    kind: 'generate', runId: crypto.randomUUID(), sessionId: id, input: '继续', history: turns,
+    model: store.selection()!, codingHistory: true,
+  }, vi.fn())
+  expect(decide).toHaveBeenLastCalledWith(expect.objectContaining({codingHistory:true, approved:false}))
+  expect(fetch).toHaveBeenCalledTimes(3)
   await send(crypto.randomUUID())
   await send(id, turns, new ModelService(store, decide))
   expect(fetch).toHaveBeenCalledTimes(3)

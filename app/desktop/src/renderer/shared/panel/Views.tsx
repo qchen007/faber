@@ -11,14 +11,14 @@ import {
 } from '@ant-design/icons'
 import { createPatch } from '@faber/artifacts'
 import type { ChangeSet, Entry } from '@faber/sdk'
-import { App, Button, Input, Select } from 'antd'
+import { App, Button, Input } from 'antd'
 import { useEffect, useMemo, useState } from 'react'
-import { client, explain } from '../../state/client'
+import { client } from '../../state/client'
 import { ResourceText, usePanel } from './context'
 import styles from './Panel.module.css'
 import { type Resource, resource, webAddress } from './resources'
 
-export function StartPage({ projectId, review }: { projectId?: string; review: boolean }) {
+export function StartPage({ review }: { review: boolean }) {
   const current = usePanel()
   const [input, setInput] = useState('')
   const { message } = App.useApp()
@@ -69,10 +69,10 @@ export function StartPage({ projectId, review }: { projectId?: string; review: b
           系统终端<small>在独立窗口中打开</small>
         </button>
       )}
-      {projectId && (
+      {review && (
         <button className="plain" type="button" onClick={() => panel.open({ kind: 'changes' })}>
           <DiffOutlined />
-          项目变更<small>审阅候选修改</small>
+          会话变更<small>审阅候选修改</small>
         </button>
       )}
       {review && (
@@ -278,8 +278,11 @@ export function Patch({
                     <button
                       className="plain"
                       type="button"
-                      title="引用此行到补充要求"
-                      onClick={() => onComment(file.path, number)}
+                      title="引用此行到会话"
+                      onClick={() => {
+                        panel?.showConversation()
+                        onComment(file.path, number)
+                      }}
                     >
                       {number}
                     </button>
@@ -292,68 +295,6 @@ export function Patch({
         </pre>
       ) : (
         <p>差异过大，请拆分后审查。</p>
-      )}
-    </div>
-  )
-}
-
-export function ProjectChanges({ projectId }: { projectId: string }) {
-  const [tasks, setTasks] = useState<Entry[]>([])
-  const [selected, select] = useState<string>()
-  const [change, setChange] = useState<ChangeSet>()
-  const [error, setError] = useState('')
-  const [refresh, reload] = useState(0)
-  useEffect(() => {
-    let live = true
-    if (refresh) setTasks([])
-    setError('')
-    setChange(undefined)
-    void client
-      .listTasks(projectId)
-      .then(async (board) => {
-        if (!live) return
-        const entries = board.entries.filter(
-          (e) =>
-            e.run.agent?.spec.mode === 'coding' && e.run.agent.spec.bindingId === board.binding?.bindingId,
-        )
-        setTasks(entries)
-        const entry = entries.find((e) => e.task.taskId === selected) ?? entries[0]
-        if (!entry) return
-        const { taskId } = entry.task
-        const work = await client.readTask(taskId)
-        const version = work.detail.versions.at(-1)
-        if (!live || !version) return
-        const result = await client.readChange(taskId, version.changeId)
-        if (live) setChange(result)
-      })
-      .catch((e) => {
-        if (live) setError(explain(e))
-      })
-    return () => {
-      live = false
-    }
-  }, [projectId, selected, refresh])
-  return (
-    <div className={styles.document}>
-      <div className={styles.bar}>
-        <Select
-          aria-label="查看项目任务变更"
-          className={styles.address}
-          placeholder="项目任务"
-          value={tasks.find((e) => e.task.taskId === selected)?.task.taskId ?? tasks[0]?.task.taskId}
-          options={tasks.map((e) => ({ value: e.task.taskId, label: e.task.input }))}
-          onChange={select}
-        />
-        <Button
-          type="text"
-          aria-label="刷新变更"
-          icon={<ReloadOutlined />}
-          onClick={() => reload(refresh + 1)}
-        />
-      </div>
-      <p className={styles.info}>项目编程任务 · 相对任务基线的最新候选。请在编程工作台审查和应用。</p>
-      {error || change?.files.map((file) => <Patch key={file.path} file={file} />) || (
-        <p>没有可显示的候选变更。</p>
       )}
     </div>
   )

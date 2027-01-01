@@ -40,9 +40,11 @@ export function AgentTimeline({ run }: Pick<Entry, 'run'>) {
       <details>
         <summary>
           {isActive(run.status) && !paused && !a.approvalId ? <LoadingOutlined /> : <ProfileOutlined />}{' '}
-          {a.spec.mode !== 'export'
-            ? `Agent · 第 ${a.turn} 轮 · ${a.tools} 次工具请求 · ${a.tokens} Token`
-            : '导出'}
+          {a.spec.mode === 'export'
+            ? '导出'
+            : a.spec.mode === 'coding' && !run.model
+              ? '本地操作'
+              : `Agent · 第 ${a.turn} 轮 · ${a.tools} 次工具请求 · ${a.tokens} Token`}
           {' · '}
           {paused ? '已暂停' : a.detail}
         </summary>

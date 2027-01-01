@@ -1,7 +1,7 @@
 import {
   isActive,
   UserError,
-  type CodingOptions,
+  type StartOptions,
   type Task,
   type WorkCommand,
   type CodingSpec,
@@ -11,7 +11,7 @@ import type { HostResult } from './requests'
 import type { RunManager } from './runs/run-manager'
 
 function available(store: RunStore) {
-  if (!store.work) throw new UserError('工作台不可用。')
+  if (!store.work) throw new UserError('编程功能不可用。')
   return store.work
 }
 export function startWork(
@@ -19,14 +19,32 @@ export function startWork(
   manager: RunManager,
   task: Task,
   requestId: string,
-  options: CodingOptions,
+  options: Extract<StartOptions, { mode: 'coding' }>,
 ): HostResult {
   const work = available(store)
   if (work.active()) throw new UserError('已有编程任务运行中。')
-  if (store.chatState(task.sessionId) || store.conversation(task.sessionId).length)
-    throw new UserError('请使用独立的任务会话。')
   work.root(options)
-  const spec: CodingSpec = { ...options, purpose: 'work', changeId: null }
+  const projectId = work.project(options.bindingId)
+  const chat = store.chatState(task.sessionId)
+  if (
+    (chat && chat.projectId !== projectId) ||
+    (options.initialProjectId && options.initialProjectId !== projectId)
+  )
+    throw new UserError('会话与目录所属项目不一致，请重新选择项目。')
+  if (store.schedules().some((item) => item.id === task.sessionId))
+    throw new UserError('定时任务不能执行项目编程。')
+  if (task.input.startsWith('/')) throw new UserError('请使用本地命令入口。')
+  const { mode, bindingId, generation, intent, acceptance, modelId } = options
+  const spec: CodingSpec = {
+    mode,
+    bindingId,
+    generation,
+    intent,
+    acceptance,
+    modelId,
+    purpose: 'work',
+    changeId: null,
+  }
   return {
     kind: 'entry',
     entry: manager.enqueue(task, requestId, 'start', undefined, options, undefined, { spec }),
@@ -35,14 +53,14 @@ export function startWork(
 
 export function workRequest(store: RunStore, manager: RunManager, cmd: WorkCommand): HostResult {
   const work = available(store)
-  const board = (id: string): HostResult => ({
+  const board = (id: string, bindingOnly = false): HostResult => ({
     kind: 'board',
     binding: work.binding(id),
-    entries: work.tasks(id).map((key) => store.latest(key)!),
+    entries: bindingOnly ? [] : work.tasks(id).map((key) => store.latest(key)!),
   })
   switch (cmd.type) {
     case 'listTasks':
-      return board(cmd.projectId)
+      return board(cmd.projectId, cmd.bindingOnly)
     case 'bindWorkspace':
       work.bind(cmd.projectId, cmd.ticket)
       return board(cmd.projectId)
@@ -66,6 +84,9 @@ export function workRequest(store: RunStore, manager: RunManager, cmd: WorkComma
   if (cmd.type === 'readTask') return read()
   const prev = work.previous(cmd)
   if (prev) return cmd.type === 'reviewChange' ? read() : { kind: 'entry', entry: store.find(prev)! }
+  if (store.chatState(latest.task.sessionId)?.projectId !== work.project(old.bindingId))
+    throw new UserError('此任务不属于当前项目，请将会话移回原项目。')
+  if (store.hasActivePrompt(latest.task.sessionId)) throw new UserError('请等待当前会话运行结束。')
   const detail = work.detail(taskId)
   const version = detail.versions.at(-1)
   if (
@@ -110,6 +131,7 @@ export function workRequest(store: RunStore, manager: RunManager, cmd: WorkComma
   )[cmd.type]
   const spec: CodingSpec = {
     ...old,
+    ...(cmd.type === 'continueTask' && cmd.modelId && { modelId: cmd.modelId }),
     purpose,
     fromRunId: cmd.fromRunId,
     changeId: cmd.changeId,

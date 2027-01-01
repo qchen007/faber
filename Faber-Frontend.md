@@ -2,6 +2,8 @@
 
 ## 当前实现
 
+编程任务沿用聊天路由、会话输入框与消息列表。[目录与权限](./app/desktop/src/renderer/shell/ChatContext.tsx)支持在已有会话中关联项目。[审查卡片](./app/desktop/src/renderer/features/chat/coding/Review.tsx)按任务选择候选版本，向当前会话的[工作面板](./app/desktop/src/renderer/shared/panel/WorkArea.tsx)提供差异、检查、证据与写入标签。任务继续和新提交使用同一套超时核对与输入保护机制。
+
 五个功能入口保持不变。窗口级状态由 [App](./app/desktop/src/renderer/App.tsx) 组合，功能模块接收所需数据和回调，运行进程继续负责历史持久化、调度和命令校验。应用偏好经独立的[设置协议](./packages/protocol/src/settings/index.ts)交给主进程保存，与运行消息和历史数据库分离。
 
 | 阶段 | 落地位置 | 关键回归测试 |

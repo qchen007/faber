@@ -7,6 +7,7 @@ export interface OutboundTarget {
   url: string
   approved: boolean
   historyTurns: number
+  codingHistory?: boolean
   estimatedTokens?: number
 }
 

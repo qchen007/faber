@@ -39,6 +39,7 @@ export function RunControls({ entry: { task, run }, canRetry, onRetry, onCancel 
       </Button>
     )
   }
+  if (run.agent?.spec.mode === 'coding' && !isActive(run.status)) return null
   if (run.agent && !isActive(run.status) && run.status !== 'completed')
     return (
       <small>{run.agent.spec.mode === 'agent' ? '请重新选择资料后发送。' : '请在修订中重新导出。'}</small>

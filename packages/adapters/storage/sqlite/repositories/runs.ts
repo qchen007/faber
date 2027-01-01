@@ -48,6 +48,8 @@ export class SqliteRunStore implements RunStore {
     this.transaction(() => {
       migrateDocuments(this.db)
       this.db.exec(workSchema + workspaceSchema + agentSchema)
+      if (!this.db.prepare('PRAGMA table_info(chat_settings)').all().some(column => column.name === 'contextStartRunId'))
+        this.db.exec('ALTER TABLE chat_settings ADD COLUMN contextStartRunId TEXT')
       // The prior worker may have terminated between cancellation and a late external receipt.
       this.db.exec(`UPDATE action_calls SET state='unknown' WHERE state='dispatchCommitted'
         AND runId IN (SELECT runId FROM runs WHERE status NOT IN ('queued','running'))`)
@@ -99,28 +101,38 @@ export class SqliteRunStore implements RunStore {
   }
 
   chatState(sessionId: string) {
-    const row = this.db.prepare(`SELECT preferences, contextStartTaskId FROM chats c
+    const row = this.db.prepare(`SELECT projectId, preferences, contextStartTaskId, contextStartRunId FROM chats c
       LEFT JOIN chat_settings s ON s.sessionId=c.id WHERE c.id=?`).get(sessionId)
-    return row && readPreferences(row)
+    return row && { ...readPreferences(row), projectId: row.projectId === null ? null : String(row.projectId) }
   }
 
   hasActivePrompt(sessionId: string) { return hasActivePrompt(this.db, sessionId) }
 
   // Newest tasks first. A later retry updates its original turn, never its position.
-  *contextTurns(sessionId: string, afterTaskId?: string) {
+  *contextTurns(sessionId: string, afterTaskId?: string, afterRunId?: string) {
     const boundary = afterTaskId && this.db.prepare('SELECT rowid FROM tasks WHERE taskId=? AND sessionId=?')
       .get(afterTaskId, sessionId)
     if (afterTaskId && !boundary) throw new UserError('上下文起点已失效，请重置上下文。')
-    const rows = this.db.prepare(`SELECT t.input, r.runId, r.text FROM tasks t
-      JOIN runs r ON r.rowid=(
-        SELECT x.rowid FROM runs x JOIN run_models m ON m.runId=x.runId
-        WHERE NOT EXISTS (SELECT 1 FROM agent_runs ag WHERE ag.runId=x.runId) AND x.taskId=t.taskId AND x.status='completed' AND length(x.text)>0
-        ORDER BY x.rowid DESC LIMIT 1
-      )
-      WHERE t.sessionId=? AND t.rowid>? AND substr(t.input,1,1)<>'/'
-      ORDER BY t.rowid DESC`).iterate(sessionId, boundary ? Number(boundary.rowid) : 0)
+    const reset = afterRunId && this.db.prepare('SELECT r.rowid FROM runs r JOIN tasks USING(taskId) WHERE r.runId=? AND sessionId=?')
+      .get(afterRunId, sessionId)
+    if (afterRunId && !reset) throw new UserError('上下文起点已失效，请重置上下文。')
+    // A checkpoint follow-up has its own user message. Local review/write runs never enter model history.
+    const rows = this.db.prepare(`SELECT t.input, r.runId, r.text, w.bindingId, json_extract(a.snapshot,'$.spec.feedback') feedback
+      FROM tasks t JOIN chats c ON c.id=t.sessionId JOIN runs r USING(taskId)
+      JOIN run_models m USING(runId) LEFT JOIN agent_runs a USING(runId) LEFT JOIN work_runs w USING(runId)
+      LEFT JOIN workspace_bindings b ON b.bindingId=w.bindingId AND b.active=1 AND b.projectId=c.projectId
+      WHERE t.sessionId=? AND (t.rowid>? OR (w.purpose='continue' AND r.rowid>?))
+        AND substr(t.input,1,1)<>'/' AND r.status='completed' AND length(r.text)>0
+        AND ((a.runId IS NULL AND r.rowid=(
+          SELECT x.rowid FROM runs x JOIN run_models m ON m.runId=x.runId
+          WHERE x.taskId=t.taskId AND x.status='completed' AND length(x.text)>0 ORDER BY x.rowid DESC LIMIT 1
+        )) OR (b.bindingId IS NOT NULL AND w.purpose IN ('work','continue')))
+      ORDER BY CASE WHEN w.runId IS NULL THEN (SELECT min(y.rowid) FROM runs y WHERE y.taskId=t.taskId)
+        ELSE r.rowid END DESC`).iterate(sessionId, boundary ? Number(boundary.rowid) : 0, reset ? Number(reset.rowid) : null)
     for (const row of rows) {
-      yield { runId: String(row.runId), user: String(row.input), assistant: String(row.text) }
+      const user = String(row.feedback || row.input)
+      if (!user.startsWith('/')) yield { runId: String(row.runId), user, assistant: String(row.text),
+        ...(row.bindingId && { coding: true }) }
     }
   }
 
@@ -135,9 +147,11 @@ export class SqliteRunStore implements RunStore {
         throw new UserError('会话已存在，请刷新后再发送。')
       if (options?.initialProjectId && !this.db.prepare('SELECT 1 FROM projects WHERE id=?').get(options.initialProjectId))
         throw new UserError('项目已移除，请重新选择。')
-      if (run.agent?.spec.mode !== 'coding') this.db.prepare(`INSERT INTO chats(id, title, updatedAt, projectId) VALUES (?, substr(?,1,50), ?, ?)
+      const spec = run.agent?.spec
+      const project = spec?.mode === 'coding' ? this.work.project(spec.bindingId) : options?.initialProjectId
+      this.db.prepare(`INSERT INTO chats(id, title, updatedAt, projectId) VALUES (?, substr(?,1,50), ?, ?)
         ON CONFLICT(id) DO UPDATE SET title=coalesce(chats.title, excluded.title), updatedAt=excluded.updatedAt`)
-        .run(task.sessionId, task.input, run.updatedAt, options?.initialProjectId ?? null)
+        .run(task.sessionId, task.input, run.updatedAt, project ?? null)
       if (options?.initialPreferences) savePreferences(this.db, task.sessionId, options.initialPreferences)
       if (operation === 'start') {
         this.db.prepare('INSERT INTO tasks (taskId, sessionId, input, createdAt) VALUES (?, ?, ?, ?)')

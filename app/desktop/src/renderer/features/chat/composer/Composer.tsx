@@ -8,7 +8,7 @@ import {
 } from '@ant-design/icons'
 import type { Suggestion } from '@faber/sdk'
 import { App, Button, Checkbox, Input, type InputRef, Popover } from 'antd'
-import { type ReactNode, useRef, useState } from 'react'
+import { type ReactNode, type RefObject, useState } from 'react'
 import { expectsName } from '../../../shared/commands'
 import { client } from '../../../state/client'
 import type { Command } from '../../../state/submission'
@@ -23,10 +23,15 @@ const shortcuts = [
 ]
 
 interface Props {
+  editor: RefObject<InputRef | null>
   contextBar?: ReactNode
   modelPicker: ReactNode
   permission?: ReactNode
   coding?: boolean
+  automatic?: boolean
+  followUp?: ReactNode
+  acceptance: string
+  onAcceptance(value: string): void
   sessionId: string
   toolsReady: boolean
   commands: Suggestion[]
@@ -43,10 +48,15 @@ interface Props {
 }
 
 export function Composer({
+  editor,
   contextBar,
   modelPicker,
   permission,
   coding,
+  automatic,
+  followUp,
+  acceptance,
+  onAcceptance,
   sessionId,
   toolsReady,
   commands,
@@ -86,15 +96,15 @@ export function Composer({
       setChoosing(false)
     }
   }
-  const editor = useRef<InputRef>(null)
   const [menu, setMenu] = useState<'auto' | 'all' | 'closed'>('auto')
-  const candidates =
-    menu === 'closed' || !canSend || coding ? [] : menu === 'all' ? commands : suggest(input, commands)
+  const candidates = menu === 'closed' || !canSend ? [] : menu === 'all' ? commands : suggest(input, commands)
+  const allowSources = !coding || (automatic && !followUp)
+  const repository = coding && !(sources.length && allowSources) && !input.trimStart().startsWith('/')
 
   function send(value: string, source: Command['source']) {
     if (!value.trim() || !canSend || (!modelReady && !value.trimStart().startsWith('/'))) return
     setMenu('closed')
-    if (sources.length && !coding && !value.trimStart().startsWith('/')) {
+    if (sources.length && allowSources && !value.trimStart().startsWith('/')) {
       if (!toolsReady || choosing) {
         void message.error('请切换到支持工具的 Chat Completions 模型。')
         return
@@ -126,7 +136,7 @@ export function Composer({
 
   return (
     <section className={styles.compose} data-welcome={empty || undefined}>
-      {empty && contextBar}
+      {contextBar}
       <div className={styles.box}>
         {!!candidates.length && (
           <fieldset aria-label="命令补全" className={styles.suggestions}>
@@ -142,7 +152,8 @@ export function Composer({
             ))}
           </fieldset>
         )}
-        {!!sources.length && !coding && (
+        {repository && followUp}
+        {!!sources.length && allowSources && (
           <div className={styles.sources}>
             <strong>Agent · 本次资料</strong>
             {sources.map((s, i) => (
@@ -189,7 +200,7 @@ export function Composer({
           autoFocus
           variant="borderless"
           aria-label="聊天输入框"
-          autoSize={{ minRows: 3, maxRows: 5 }}
+          autoSize={{ minRows: empty ? 3 : 2, maxRows: 5 }}
           maxLength={4000}
           value={input}
           onChange={(event) => {
@@ -197,13 +208,15 @@ export function Composer({
             onChange(event.target.value)
           }}
           placeholder={
-            coding
-              ? '描述要在项目中完成的工作…'
-              : modelReady
-                ? '输入消息，或输入 / 使用本地命令'
-                : modelUnavailable
-                  ? '模型暂不可用，输入 / 使用本地命令'
-                  : '输入 / 查看本地命令，或前往设置配置模型'
+            repository && followUp
+              ? '补充要求，或说明还需要调整的地方…'
+              : repository && !automatic
+                ? '描述要在项目中完成的工作…'
+                : modelReady
+                  ? '输入消息，或输入 / 使用本地命令'
+                  : modelUnavailable
+                    ? '模型暂不可用，输入 / 使用本地命令'
+                    : '输入 / 查看本地命令，或前往设置配置模型'
           }
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing) return
@@ -215,22 +228,20 @@ export function Composer({
           }}
         />
         <footer className={styles.tools}>
-          {!coding && (
-            <Button
-              type="text"
-              size="small"
-              icon={modelReady ? <CodeOutlined /> : <PlusOutlined />}
-              title="本地命令"
-              aria-label="本地命令"
-              disabled={!canSend}
-              aria-expanded={!!candidates.length}
-              onClick={() => {
-                setMenu(candidates.length ? 'closed' : 'all')
-                editor.current?.focus()
-              }}
-            />
-          )}
-          {!coding && modelReady && client.selectSources && (
+          <Button
+            type="text"
+            size="small"
+            icon={modelReady ? <CodeOutlined /> : <PlusOutlined />}
+            title="本地命令"
+            aria-label="本地命令"
+            disabled={!canSend}
+            aria-expanded={!!candidates.length}
+            onClick={() => {
+              setMenu(candidates.length ? 'closed' : 'all')
+              editor.current?.focus()
+            }}
+          />
+          {allowSources && modelReady && client.selectSources && (
             <Button
               size="small"
               type="text"
@@ -257,17 +268,40 @@ export function Composer({
               </Button>
             </Popover>
           )}
-          {!coding && modelReady && <ContextMenu {...context} disabled={!canSend} empty={empty} />}
-          {modelPicker}
-          <Button
-            aria-label="发送"
-            type="primary"
-            shape="circle"
-            icon={<ArrowUpOutlined />}
-            loading={isSubmitting}
-            disabled={!input.trim() || !canSend || (!modelReady && !input.trimStart().startsWith('/'))}
-            onClick={() => send(input, 'editor')}
-          />
+          {repository && !followUp && (
+            <Popover
+              trigger="click"
+              title="验收要求（可选）"
+              content={
+                <Input.TextArea
+                  aria-label="验收要求"
+                  maxLength={800}
+                  rows={3}
+                  style={{ width: 280 }}
+                  placeholder="例如，保留现有行为并补回归测试"
+                  value={acceptance}
+                  onChange={(e) => onAcceptance(e.target.value)}
+                />
+              }
+            >
+              <Button size="small" type="text" title="验收要求">
+                {acceptance ? '已设验收' : '验收'}
+              </Button>
+            </Popover>
+          )}
+          {modelReady && <ContextMenu {...context} disabled={!canSend} empty={empty} />}
+          <div className={styles.send}>
+            {modelPicker}
+            <Button
+              aria-label="发送"
+              type="primary"
+              shape="circle"
+              icon={<ArrowUpOutlined />}
+              loading={isSubmitting}
+              disabled={!input.trim() || !canSend || (!modelReady && !input.trimStart().startsWith('/'))}
+              onClick={() => send(input, 'editor')}
+            />
+          </div>
         </footer>
       </div>
       {empty && !coding && !modelReady && (

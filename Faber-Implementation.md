@@ -1,18 +1,18 @@
 # Faber 功能实现核查
 
-## 编程工作台 W1–W5
+## 会话编程 W1–W5
 
-基线 `abe74e6`。这是[编程工作台设计](./Faber-Coding-Workbench.md)的第一版，操作入口与数据保留方式见 [README](./README.md#使用编程工作台)。
+编程任务使用同一会话的输入框、历史和工作面板。操作与数据保留方式见 [README](./README.md#在会话中编程)。[原设计](./Faber-Coding-Workbench.md)保留了执行、权限和恢复机制的取舍。
 
 | 范围 | 实现与测试证据 |
 | --- | --- |
-| W1 目录与任务 | [Main 原生选择](./app/desktop/src/main/ipc/agent.ts)向受信任的运行进程发送一次性目录票据。绑定代次、任务运行、审批决定与加密步骤在 [SQLite](./packages/adapters/storage/sqlite/repositories/workbench.ts) 保存。重启需重新选择同一目录。工作台按项目查看独立任务，普通聊天不回填编程记录 |
+| W1 目录与任务 | [Main 原生选择](./app/desktop/src/main/ipc/agent.ts)向受信任的运行进程发送一次性目录票据。绑定代次、任务运行、审批决定与加密步骤在 [SQLite](./packages/adapters/storage/sqlite/repositories/workbench.ts) 保存。重启需重新选择同一目录。[会话迁移](./packages/adapters/storage/sqlite/migrations/workspace.ts)按原项目恢复缺失的会话。编程与普通聊天共享成功问答，工具记录单独保存 |
 | W2 只读分析 | [文件边界](./builtin/tools/workspace/tree.ts)检查目录与文件身份、忽略项、链接、文本及大小。[编程驱动](./app/desktop/src/runtime/bootstrap/coding.ts)沿用 kernel 的轮次、消息组、工具配对和预算机制。分析与审查只提供列表、搜索和读取。原生审批支持分页查看请求 |
-| W3 候选版本 | [Candidate](./builtin/tools/workspace/candidate.ts) 在实际工作树的内存快照上生成多文件候选，修改已有文件须读过对应版本且文字唯一，换行与 BOM 保留。每次修订独立保存，旧版本只供查看。[工作台](./app/desktop/src/renderer/features/workbench/)按版本展示差异、检查、证据和回执 |
+| W3 候选版本 | [Candidate](./builtin/tools/workspace/candidate.ts) 在实际工作树的内存快照上生成多文件候选，修改已有文件须读过对应版本且文字唯一，换行与 BOM 保留。每次修订独立保存，旧版本只供查看。[消息审查卡片和工作面板](./app/desktop/src/renderer/features/chat/coding/Review.tsx)按版本展示差异、检查、证据和回执 |
 | W4 受限检查 | [检查执行器](./packages/adapters/sandbox/runners/project.ts)用隔离的 QuickJS WASM 执行同步 JS/TS 测试，支持相对模块。Docker 适配器用于依赖完整 Node 环境的 Vitest，要求固定镜像和相符锁文件。检查结论关联快照摘要与候选 id，不能由模型声明 |
 | W5 应用与恢复 | [Host 命令](./packages/runtime/src/host/workbench.ts)区分接受、应用、继续、比较和反向差异。[写回实现](./builtin/tools/workspace/write-set.ts)每次预检目标、按文件审批和复核。由旧运行的闭合检查点继续会创建新运行，不重放工具，同一应用请求标识可核对原结果 |
 
-**验证记录**　Windows，Node 26.15.0。类型检查、前端静态检查、生产构建通过。43 个文件的 127 项非桌面测试通过，15 个文件的 29 项 Electron 测试通过。以下测试均在临时数据或副本上执行。
+**验证记录**　Windows，Node 26.15.0。类型检查、前端静态检查、生产构建通过。46 个文件的 136 项非桌面测试通过，16 个文件的 30 项 Electron 测试通过。以下测试均在临时数据或副本上执行。
 
 - [目录与候选](./tests/integration/actions/worktree.test.ts) 覆盖 Windows 硬链接、目录联接、路径别名、目录替换、审批中人工编辑、拒绝第二个文件及撤销冲突。受限环境禁止建立链接时单独跳过链接用例，上述完整回归在允许建立链接的环境执行。
 - [宿主与重启](./tests/integration/runtime/workbench.test.ts) 使用本地固定工具响应，在 Faber 查询和测试源码的副本中定位 `searchChats` 和 `client.search`。覆盖拒绝外发、去重、加密记录、换根、重新授权、检查点继续和过期审查。第二个文件派发登记后注入确认丢失，重建 Host 后验证已知与未知回执分开处理。

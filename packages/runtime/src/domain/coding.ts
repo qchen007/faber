@@ -24,7 +24,7 @@ export const codingOptions = z.strictObject({
   mode: z.literal('coding'),
   bindingId: id,
   generation: version,
-  intent: z.enum(['analyze', 'edit', 'review']),
+  intent: z.enum(['auto', 'analyze', 'edit', 'review']),
   acceptance: z.string().trim().max(800),
   modelId: id,
 })
@@ -33,14 +33,14 @@ export const codingSpec = codingOptions.extend({
   purpose: z.enum(['work', 'continue', 'apply', 'inspect', 'reverse']),
   fromRunId: id.optional(),
   changeId: id.nullable(),
-  feedback: z.string().max(1000).optional(),
+  feedback: z.string().max(4000).optional(),
 })
 export type CodingSpec = z.infer<typeof codingSpec>
 const expected = { requestId: id, taskId: id, fromRunId: id, changeId: id.nullable() }
 export const workCommands = [
   z.strictObject({ type: z.literal('bindWorkspace'), projectId: id, ticket: id }),
   z.strictObject({ type: z.literal('unbindWorkspace'), bindingId: id, generation: version }),
-  z.strictObject({ type: z.literal('listTasks'), projectId: id }),
+  z.strictObject({ type: z.literal('listTasks'), projectId: id, bindingOnly: z.literal(true).optional() }),
   z.strictObject({ type: z.literal('readTask'), taskId: id }),
   z.strictObject({ type: z.literal('readChange'), taskId: id, changeId: id }),
   z.strictObject({
@@ -50,7 +50,13 @@ export const workCommands = [
     reviewId: id.nullable(),
     decision: z.enum(['accepted', 'returned', 'discarded']),
   }),
-  z.strictObject({ type: z.literal('continueTask'), ...expected, feedback: z.string().trim().max(1000) }),
+  z.strictObject({
+    type: z.literal('continueTask'),
+    ...expected,
+    feedback: z.string().trim().max(4000),
+    modelId: id.optional(),
+    single: z.literal(true).optional(),
+  }),
   z.strictObject({ type: z.literal('applyChangeSet'), ...expected, changeId: id }),
   z.strictObject({ type: z.literal('inspectChange'), ...expected, changeId: id }),
   z.strictObject({ type: z.literal('reverseChange'), ...expected, changeId: id }),

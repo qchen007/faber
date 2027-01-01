@@ -17,12 +17,14 @@ export async function confirmChat(target: OutboundTarget): Promise<Decision> {
       target.model,
       target.url,
       '',
-      history ? '包含此前 ' + target.historyTurns + ' 轮对话，可能包含其他模型的回复。会话授权在应用退出时失效。'
+      target.codingHistory ? '包含此前 ' + target.historyTurns + ' 轮对话，其中有编程任务的提问和回复，可能包含代码。仅授权本次发送。'
+        : history ? '包含此前 ' + target.historyTurns + ' 轮对话，可能包含其他模型的回复。会话授权在应用退出时失效。'
         : '只发送这次输入的文本，不包含历史。',
       ...(target.estimatedTokens ? ['预计输入约 ' + target.estimatedTokens + ' Tokens。'] : []),
       '不发送本地命令、项目文件或草稿。请求可能产生费用。可在模型设置中撤销授权。',
     ].join('\n'),
-    buttons: ['取消', '仅本次允许', history ? '此会话允许向该连接发送历史' : '允许此连接发送单条消息'],
+    buttons: target.codingHistory ? ['取消', '仅本次允许'] :
+      ['取消', '仅本次允许', history ? '此会话允许向该连接发送历史' : '允许此连接发送单条消息'],
     defaultId: 0,
     cancelId: 0,
     noLink: true,

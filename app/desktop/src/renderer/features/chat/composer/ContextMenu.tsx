@@ -69,9 +69,13 @@ export function ContextMenu({
       <Button className={styles.context} size="small" type="text" title={usage} aria-label="上下文设置">
         <span>
           {label}
-          {enabled && !single && last
-            ? ` · ${last.sourceRunIds.length} 轮${last.truncated ? '（已裁剪）' : ''}`
-            : ''}
+          {enabled && !single && last ? (
+            <span
+              className={styles.usage}
+            >{` · ${last.sourceRunIds.length} 轮${last.truncated ? '（已裁剪）' : ''}`}</span>
+          ) : (
+            ''
+          )}
         </span>
         <DownOutlined />
       </Button>

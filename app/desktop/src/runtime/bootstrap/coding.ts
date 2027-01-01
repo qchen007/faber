@@ -132,21 +132,26 @@ export async function driveWork(
   }
   if (!model || !run.context || process.env.FABER_AGENT === '0')
     throw new UserError('当前模型或 Agent 不可用。')
-  const snapshot = await invoke(
-    'snapshot',
-    'read',
-    '允许本次任务在本地读取仓库？',
-    local,
-    root.identity,
-    () => capture(root, signal),
-  )
-  const tree = new Candidate(root, snapshot, base)
   const checkpoint = previous.checkpoint
-  if (checkpoint && tree.digest !== checkpoint.digest)
-    throw new UserError('上次检查点之后工作区已变化，请创建新任务。')
-  report({ detail: '本地快照 · ' + tree.files.size + ' 份文本 · 跳过 ' + snapshot.excluded + ' 项' })
+  async function openTree() {
+    const snapshot = await invoke(
+      'snapshot',
+      'read',
+      '允许本次任务在本地读取仓库？',
+      local,
+      root.identity,
+      () => capture(root, signal),
+    )
+    const tree = new Candidate(root, snapshot, base)
+    if (checkpoint && tree.digest !== checkpoint.digest)
+      throw new UserError('上次检查点之后工作区已变化，请创建新任务。')
+    report({ detail: '本地快照 · ' + tree.files.size + ' 份文本 · 跳过 ' + snapshot.excluded + ' 项' })
+    return tree
+  }
+  // A conversational answer in automatic mode does not need access to local files.
+  let tree = spec.intent === 'auto' && !checkpoint ? undefined : await openTree()
   const tools: Tool[] = ['list', 'search', 'read']
-  if (spec.intent === 'edit') {
+  if (spec.intent === 'edit' || spec.intent === 'auto') {
     tools.push('proposeEdits', 'inspectDiff')
     if (process.env.FABER_AGENT_CHECKS !== '0') tools.push('runCheck')
   }
@@ -164,7 +169,10 @@ export async function driveWork(
     'Use one edit or check at a time. Never claim actual file writes. Report limitations and reply in the user language. ' +
     'Task mode: ' +
     spec.intent +
-    (spec.intent === 'review' ? '. Prioritize findings by severity and give reproduction steps.' : '')
+    (spec.intent === 'review' ? '. Prioritize findings by severity and give reproduction steps.' : '') +
+    (spec.intent === 'auto'
+      ? '. Answer general questions directly without tools. Inspect the project only when relevant. For analysis and review use read-only tools. Only propose edits when asked for changes. Do not treat earlier messages as new requests.'
+      : '')
   const groups: MessageGroup<Message>[] = [
     {
       id: 'system',
@@ -173,6 +181,16 @@ export async function driveWork(
       sources: [],
       items: [{ role: 'system', content: system }],
     },
+    ...ctx.prompt.history.map(({ user, assistant }, i) => ({
+      id: 'history' + i,
+      history: true,
+      priority: i - ctx.prompt.history.length,
+      sources: [run.context!.sourceRunIds[i]!],
+      items: [
+        { role: 'user', content: user },
+        { role: 'assistant', content: assistant },
+      ],
+    })),
     {
       id: 'task',
       required: true,
@@ -207,7 +225,7 @@ export async function driveWork(
   }
   const tokens = () => ledger.tokens + spent.tokens
   let reads = 0
-  async function executeTool(call: ToolIntent, index: number) {
+  async function executeTool(tree: Candidate, call: ToolIntent, index: number) {
     const name = tools.find((t) => t === call.name)
     if (!name) return 'TOOL_UNAVAILABLE'
     let args: unknown
@@ -352,7 +370,7 @@ export async function driveWork(
       prepared.model +
         ' · ' +
         prepared.url +
-        '\n任务、工具定义及所选工具结果 · ' +
+        '\n任务、所选会话历史、工具定义及工具结果 · ' +
         prepared.estimate +
         ' Token 上限\n' +
         '本轮消息共 ' +
@@ -378,7 +396,12 @@ export async function driveWork(
     frame.tokensLeft = ledger.remaining
     const decision = advance(frame, Date.now(), response, limits)
     if (decision.kind === 'proposeDelivery') {
-      const sufficient = spec.intent === 'edit' ? !!tree.current : reads > 0
+      const sufficient =
+        spec.intent === 'edit'
+          ? !!tree?.current
+          : spec.intent === 'auto'
+            ? !tree || !!tree.current || reads > 0
+            : reads > 0
       report({
         phase: 'verifying',
         detail: sufficient ? '已整理证据' : '缺少可核对的读取或修改证据',
@@ -393,12 +416,13 @@ export async function driveWork(
     )
       throw new UserError('工具请求超过预算。')
     frame.tools += decision.calls.length
+    tree ??= await openTree()
     report({ phase: 'tools', tools: frame.tools, detail: '处理工具请求' })
     const replies: { id: string; content: string }[] = []
     for (const [index, call] of decision.calls.entries()) {
       let content: string
       try {
-        content = await executeTool(call, index)
+        content = await executeTool(tree, call, index)
       } catch (e) {
         if (!(e instanceof ActionError) || e.message.includes('审批')) throw e
         content = e.message

@@ -6,7 +6,7 @@ import { expect, test } from 'vitest'
 import { createModel } from '../../packages/runtime/src/domain/models'
 import { withDesktop } from './desktop'
 
-test('工作台 · 打开本地目录、隔离复现与修订、重新授权、审查写回和反向差异', async () => {
+test('同一会话完成问答、隔离复现与修订、追问、重新授权、审查写回和反向差异', async () => {
   const root = mkdtempSync(join(tmpdir(), 'faber-work-'))
   const source = join(root, 'sum.ts')
   const initial = '// user edit\r\nexport const add = (n:number) => n+1\r\n'
@@ -35,7 +35,7 @@ test('工作台 · 打开本地目录、隔离复现与修订、重新授权、�
   const server = createServer(async (req, res) => {
     let body = ''
     for await (const b of req) body += b
-    const call = calls[requests.length]
+    const call = requests.length === 8 ? (['read', { path: 'sum.ts' }] as const) : calls[requests.length - 1]
     requests.push(body)
     const message = call
       ? {
@@ -47,7 +47,14 @@ test('工作台 · 打开本地目录、隔离复现与修订、重新授权、�
             },
           ],
         }
-      : { content: '候选修改已准备好。' }
+      : {
+          content:
+            requests.length === 1
+              ? '先确认预期结果。'
+              : requests.length === 7
+                ? '候选修改已准备好。'
+                : '已核对说明。',
+        }
     res.writeHead(200, { 'Content-Type': 'application/json' }).end(
       JSON.stringify({
         choices: [{ message, finish_reason: call ? 'tool_calls' : 'stop' }],
@@ -95,13 +102,22 @@ test('工作台 · 打开本地目录、隔离复现与修订、重新授权、�
           dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false })
         }, root)
         const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
-        await click('编程工作台').catch(async (e) => {
-          throw Error(`${String(e)} ${await page.locator('body').innerText()}`)
-        })
-        await click('打开文件夹')
-        await page.getByText('修改', { exact: true }).click()
-        await page.getByLabel('任务目标').fill('修复计算错误，先给我看差异')
-        await click('开始任务')
+        const editor = page.getByRole('textbox', { name: '聊天输入框' })
+        expect(await page.getByRole('button', { name: '编程工作台' }).count()).toBe(0)
+        await editor.fill('/version')
+        await editor.press('Enter')
+        await page
+          .getByRole('article')
+          .getByText(/Faber v/)
+          .waitFor()
+        await click('更改会话项目')
+        await page.getByText('打开文件夹为新项目…', { exact: true }).click()
+        await page.getByRole('button', { name: '选择执行权限' }).waitFor()
+        await editor.fill('修复问题前应该先做什么？')
+        await click('发送')
+        await page.getByText('先确认预期结果。').waitFor()
+        await editor.fill('修复计算错误，先给我看差异')
+        await click('发送')
         await page
           .getByText('候选修改已准备好。')
           .first()
@@ -109,17 +125,47 @@ test('工作台 · 打开本地目录、隔离复现与修订、重新授权、�
           .catch(async (e) => {
             throw Error(`${String(e)} requests ${requests.length} ${await page.locator('main').innerText()}`)
           })
-        expect(requests).toHaveLength(6)
-        expect(requests[3]).toContain('bad sum')
-        expect(requests[5]).toContain('passed')
+        expect(requests).toHaveLength(7)
+        expect(requests[1]).toContain('先确认预期结果。')
+        expect(requests[4]).toContain('bad sum')
+        expect(requests[6]).toContain('passed')
         expect(requests.join()).not.toContain('NEVER_SEND')
         expect(readFileSync(source, 'utf8')).toBe(initial)
-        await page.getByRole('tab', { name: '检查 1' }).click()
+        await click('检查记录')
+        await page.getByRole('tab', { name: '检查 1' }).waitFor()
         await page.getByText(/通过 · 1 项/).waitFor()
-        await page.getByRole('tab', { name: '变更 2' }).click()
+        await click('查看变更')
+        await page.getByRole('tab', { name: '变更 2' }).waitFor()
+        await page.getByText(/修改 · sum.ts/).waitFor()
+        if (process.env.FABER_CAPTURE_UI) await page.screenshot({ path: 'out/chat-coding.png' })
+        await page.getByTitle('引用此行到会话').first().click()
+        expect(await editor.inputValue()).toContain('CHANGE.md:1')
+        await click('关闭面板')
+        await page.getByText(/继续候选 v1/).waitFor()
+        await editor.fill('请核对刚才的说明')
+        await click('发送')
+        await page.getByText('已核对说明。').waitFor()
+        expect(requests[7]).toContain('补充要求 请核对刚才的说明')
+        expect(requests[7]).toContain('CHANGE.md')
+        await click('另起任务')
+        await click('选择执行权限')
+        await page.getByText('分析 · 只读', { exact: true }).click()
+        await editor.fill('解释磁盘上的实现')
+        await click('发送')
+        await page.getByText('已核对说明。').nth(1).waitFor()
+        expect(requests[8]).not.toContain('proposeEdits')
+        await click('源码证据')
+        await page.getByRole('tab', { name: '证据 1' }).waitFor()
+        await click('查看任务详情')
+        await click('查看变更')
         await page.getByText(/修改 · sum.ts/).waitFor()
         await page.setViewportSize({ width: 820, height: 620 })
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+        await click('关闭面板')
+        const result = await page.evaluate(() => window.agent.request({ type: 'workspace' }))
+        if (result.kind !== 'workspace') throw Error()
+        expect(result.workspace.chats).toHaveLength(1)
+        expect(result.workspace.chats[0]?.projectId).toBe(result.workspace.projects[0]?.id)
       },
       async (page, app) => {
         const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
@@ -127,8 +173,10 @@ test('工作台 · 打开本地目录、隔离复现与修订、重新授权、�
           dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [root] })
           dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false })
         }, root)
-        await page.getByRole('heading', { name: '编程工作台' }).waitFor()
+        await page.getByText('已核对说明。').nth(1).waitFor()
+        await page.getByRole('textbox', { name: '聊天输入框' }).waitFor()
         await click('重新授权目录')
+        await click('查看任务详情')
         await click('接受此版本')
         await click('核对并应用')
         await page.getByText('已写入 2 / 2', { exact: true }).waitFor()
@@ -141,7 +189,7 @@ test('工作台 · 打开本地目录、隔离复现与修订、重新授权、�
         await page.getByText('已写入 2 / 2', { exact: true }).waitFor()
         expect(readFileSync(source, 'utf8')).toBe(initial)
         expect(() => readFileSync(join(root, 'CHANGE.md'))).toThrow()
-        expect(requests).toHaveLength(6)
+        expect(requests).toHaveLength(10)
       },
     )
   } finally {

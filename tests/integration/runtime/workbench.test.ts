@@ -3,6 +3,8 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomBytes } from 'node:crypto'
+import { DatabaseSync } from 'node:sqlite'
+import type { Prompt } from '@faber/kernel'
 import { SqliteRunStore } from '@faber/adapters/storage'
 import { createDesktopHost } from '@desktop/runtime/bootstrap/execution'
 import { agentExecutor } from '@desktop/runtime/bootstrap/agent'
@@ -27,6 +29,7 @@ function setup(persistent = true) {
   const calls: [string, unknown][] = []
   let allow = (_c: Challenge) => true
   const sent: string[] = []
+  const chats: Prompt[] = []
   let prepared = ''
   const bridge = new PrivateClient((request) => {
     let value: unknown
@@ -65,7 +68,12 @@ function setup(persistent = true) {
     store.work.unlock(key)
     const host = createDesktopHost(
       store,
-      undefined,
+      {
+        async *generate(prompt) {
+          chats.push(prompt)
+          yield '聊天回复'
+        },
+      },
       () => ({
         tools: true,
         ref: { id: modelId, connectionId, name: 'test', revision: 1 },
@@ -114,6 +122,7 @@ function setup(persistent = true) {
     finish,
     calls,
     sent,
+    chats,
     projectId,
     get client() {
       return state.client
@@ -134,6 +143,145 @@ const edit = ['proposeEdits', { edits: [{ path: 'main.ts', before: 'value', afte
   string,
   unknown,
 ]
+
+test('普通聊天、编程、追问共享会话，仅带可见问答，尊重单次跳过、关闭与重置', async () => {
+  const f = setup()
+  const session = id()
+  const opts = { ...(await f.bind()), intent: 'auto' as const }
+  const first = await f.client.start('先讨论方案', session, id(), { initialProjectId: f.projectId })
+  await f.finish(first)
+  f.calls.push(['read', { path: 'main.ts' }], edit)
+  const second = await f.client.start('按前面的方案修改', session, id(), opts)
+  await f.finish(second)
+  expect(JSON.parse(f.sent[0]!).messages.slice(1, 3)).toEqual([
+    { role: 'user', content: '先讨论方案' },
+    { role: 'assistant', content: '聊天回复' },
+  ])
+  const taskId = second.task.taskId
+  const changeId = (await f.client.readTask(taskId)).detail.versions.at(-1)!.changeId
+  const cmd = {
+    type: 'continueTask' as const,
+    taskId,
+    changeId,
+    fromRunId: second.run.runId,
+    requestId: id(),
+    feedback: '请确认边界情况',
+    modelId: opts.modelId,
+  }
+  const follow = await f.client.runWork(cmd)
+  await f.finish(follow)
+  expect((await f.client.runWork(cmd)).run.runId).toBe(follow.run.runId)
+  expect(f.sent.at(-1)).not.toContain('private-snippet')
+  expect(f.sent.at(-1)).toContain('请确认边界情况')
+  expect(await f.client.search('边界情况')).toEqual([session])
+  const plain = await f.client.start('再解释一下', session)
+  await f.finish(plain)
+  expect(plain.run.context?.codingHistory).toBe(true)
+  expect(f.chats.at(-1)?.history).toEqual([
+    { user: '先讨论方案', assistant: '聊天回复' },
+    { user: '按前面的方案修改', assistant: '完成' },
+    { user: '请确认边界情况', assistant: '完成' },
+  ])
+  await f.finish(await f.client.retry(plain.task.taskId))
+  expect(f.chats.at(-1)).toEqual(f.chats.at(-2))
+  expect((await f.client.workspace()).chats).toMatchObject([
+    { id: session, title: '先讨论方案', projectId: f.projectId },
+  ])
+  const noRead = vi.fn((c: Challenge) => c.title.includes('读取仓库'))
+  f.deny(noRead)
+  const single = await f.client.start('独立问题', session, id(), { ...opts, single: true })
+  expect((await f.finish(single)).status).toBe('completed')
+  expect(single.run.context?.sourceRunIds).toEqual([])
+  expect(noRead.mock.results.every((r) => !r.value)).toBe(true)
+  const configure = (contextEnabled: boolean) =>
+    f.client.workspace({
+      type: 'configureChat',
+      id: session,
+      preferences: { model: opts.modelId, contextEnabled },
+    })
+  await configure(false)
+  await f.finish(await f.client.start('关闭历史', session, id(), opts))
+  expect(JSON.parse(f.sent.at(-1)!).messages).toHaveLength(2)
+  await configure(true)
+  await f.client.workspace({ type: 'resetContext', id: session })
+  await f.finish(await f.client.start('重新开始', session, id(), opts))
+  expect(JSON.parse(f.sent.at(-1)!).messages).toHaveLength(2)
+  expect(await f.client.conversation(session)).toHaveLength(8)
+  f.deny(() => false)
+  await f.client.workspace({ type: 'resetContext', id: session })
+  const resumed = await f.client.runWork({
+    ...cmd,
+    feedback: '仅保留本轮追问',
+    requestId: id(),
+    fromRunId: follow.run.runId,
+  })
+  await f.finish(resumed)
+  expect(resumed.run.context?.sourceRunIds).toEqual([])
+  await f.finish(await f.client.start('总结', session))
+  expect(f.chats.at(-1)?.history).toEqual([{ user: '仅保留本轮追问', assistant: '完成' }])
+})
+
+test('旧编程运行补建项目会话，重启保留改名、移动与归档，移出后不可写回或外发原项目历史', async () => {
+  const f = setup()
+  const opts = await f.bind()
+  const session = id()
+  f.calls.push(['read', { path: 'main.ts' }], edit)
+  const entry = await f.client.start('旧编程记录', session, id(), {
+    ...opts,
+    initialPreferences: { model: opts.modelId, contextEnabled: false },
+  })
+  await f.finish(entry)
+  expect(f.store.chatState(session)?.preferences).toEqual({ model: opts.modelId, contextEnabled: false })
+  const taskId = entry.task.taskId
+  const changeId = (await f.client.readTask(taskId)).detail.versions[0]!.changeId
+  // Simulate the previous schema where only the work run carried a project.
+  const db = new DatabaseSync(f.db!)
+  try {
+    db.prepare('DELETE FROM chats WHERE id=?').run(session)
+    db.exec('ALTER TABLE chat_settings DROP COLUMN contextStartRunId')
+  } finally {
+    db.close()
+  }
+  f.restart()
+  expect((await f.client.workspace()).chats).toMatchObject([
+    { id: session, projectId: f.projectId, title: '旧编程记录' },
+  ])
+  await f.bind()
+  await f.client.workspace({
+    type: 'updateChat',
+    id: session,
+    title: '已移动',
+    projectId: null,
+    archived: true,
+  })
+  f.restart()
+  await f.bind()
+  expect((await f.client.workspace()).chats).toMatchObject([
+    { id: session, projectId: null, title: '已移动', archived: true },
+  ])
+  await expect(f.client.start('越界', session, id(), opts)).rejects.toThrow(/项目/)
+  await expect(
+    f.client.reviewChange({
+      type: 'reviewChange',
+      decision: 'accepted',
+      reviewId: null,
+      changeId,
+      taskId,
+      fromRunId: entry.run.runId,
+      requestId: id(),
+    }),
+  ).rejects.toThrow(/项目/)
+  await f.finish(await f.client.start('普通提问', session))
+  expect(f.chats.at(-1)?.history).toEqual([])
+  expect((await f.client.readChange(taskId, changeId)).files).toHaveLength(1)
+  await f.client.workspace({ type: 'deleteChat', id: session })
+  f.restart()
+  expect((await f.client.workspace()).chats).toEqual([])
+  await expect(f.client.readTask(taskId)).rejects.toThrow()
+  expect((await f.client.listTasks(f.projectId)).entries).toEqual([])
+  expect(readFileSync(join(f.path, 'main.ts'), 'utf8')).toContain('const value')
+})
+
 test('W1 票据一次性，项目与根代次分开，未授权重启及换根拒绝旧任务', async () => {
   const f = setup()
   const ticket = id()
@@ -219,7 +367,9 @@ test('W3/W5 任务去重、存储加密、重启继续、审查旧版本拒绝�
   })
   f.restart()
   expect(readFileSync(f.db!).includes(Buffer.from('private-snippet'))).toBe(false)
-  expect((await f.client.workspace()).chats).toEqual([])
+  expect((await f.client.workspace()).chats).toMatchObject([
+    { id: session, title: '改名', projectId: f.projectId },
+  ])
   expect((await f.client.readChange(taskId, changeId)).files[0]!.after).toContain('const name')
   await expect(
     f.client.runWork({ ...old, requestId: id(), type: 'continueTask', feedback: '' }),

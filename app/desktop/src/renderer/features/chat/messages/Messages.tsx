@@ -6,12 +6,15 @@ import { AgentTimeline } from '../../../shared/execution/AgentTimeline'
 import { RunControls } from '../../../shared/execution/RunControls'
 import { Markdown } from '../../../shared/markdown/Markdown'
 import { ResourceText } from '../../../shared/panel/context'
+import type { Review } from '../coding/Review'
 import styles from './Messages.module.css'
 
 interface Props {
   turns: Entry[]
+  review: Review
   progress: Record<string, string>
   contextStartTaskId?: string
+  contextStartRunId?: string
   onResend?(input: string): void
   onCancel(runId: string): void
   onRetry(taskId: string): void
@@ -19,11 +22,23 @@ interface Props {
   canRetry: boolean
 }
 
-export function Messages({ turns, progress, onOpenDraft, contextStartTaskId, onResend, ...controls }: Props) {
+export function Messages({
+  turns,
+  review,
+  progress,
+  onOpenDraft,
+  contextStartTaskId,
+  contextStartRunId,
+  onResend,
+  ...controls
+}: Props) {
   const list = useRef<HTMLDivElement>(null)
   const [following, setFollowing] = useState(true)
   const last = turns.at(-1)?.run
-  const boundary = turns.findLastIndex((entry) => entry.task.taskId === contextStartTaskId)
+  const latest = new Map(turns.map((e) => [e.task.taskId, e.run.runId]))
+  const boundary = turns.findLastIndex((entry) =>
+    contextStartRunId ? entry.run.runId === contextStartRunId : entry.task.taskId === contextStartTaskId,
+  )
   useLayoutEffect(() => {
     if ((last || Object.keys(progress).length) && following && list.current)
       list.current.scrollTop = list.current.scrollHeight
@@ -31,7 +46,7 @@ export function Messages({ turns, progress, onOpenDraft, contextStartTaskId, onR
   useLayoutEffect(() => {
     const panel = list.current
     const article = panel?.lastElementChild
-    if (!following || !panel || !article || !last?.model || !isActive(last.status)) return
+    if (!following || !panel || !article || !last) return
     let height = panel.scrollHeight
     const observer = new ResizeObserver(() => {
       // A throttled Markdown render may finish after the user has scrolled up.
@@ -55,12 +70,38 @@ export function Messages({ turns, progress, onOpenDraft, contextStartTaskId, onR
       >
         {turns.map((entry, index) => {
           const { task, run, artifactId } = entry
+          const spec = run.agent?.spec
+          const coding = spec?.mode === 'coding' ? spec : undefined
+          const prompt =
+            !coding || coding.purpose === 'work'
+              ? task.input
+              : coding.purpose === 'continue'
+                ? coding.feedback || '从检查点继续'
+                : undefined
           return (
             <article key={run.runId}>
-              <p className={styles.user}>
-                <ResourceText text={task.input} />
-              </p>
-              {run.agent && <AgentTimeline key={run.runId} run={run} />}
+              {prompt && (
+                <p className={styles.user}>
+                  <ResourceText text={prompt} />
+                </p>
+              )}
+              {coding && !prompt && (
+                <small>
+                  {coding.purpose === 'apply'
+                    ? '核对并应用'
+                    : coding.purpose === 'reverse'
+                      ? '生成反向差异'
+                      : '核对磁盘'}{' '}
+                  · {task.input}
+                </small>
+              )}
+              {run.agent &&
+                !(
+                  coding?.intent === 'auto' &&
+                  coding.purpose === 'work' &&
+                  !run.agent.tools &&
+                  run.status === 'completed'
+                ) && <AgentTimeline key={run.runId} run={run} />}
               {run.model && (run.status === 'completed' || (isActive(run.status) && progress[run.runId])) ? (
                 <Markdown
                   streaming={isActive(run.status)}
@@ -80,6 +121,15 @@ export function Messages({ turns, progress, onOpenDraft, contextStartTaskId, onR
                   查看与修订草稿
                 </Button>
               )}
+              {coding &&
+                latest.get(task.taskId) === run.runId &&
+                (review.taskId === task.taskId ? (
+                  review.card
+                ) : coding.intent !== 'auto' || run.agent?.tools || coding.purpose !== 'work' ? (
+                  <Button size="small" onClick={() => review.pick(task.taskId)}>
+                    查看任务详情
+                  </Button>
+                ) : null)}
               <RunControls entry={entry} {...controls} />
               {!run.agent && run.model && onResend && !isActive(run.status) && run.status !== 'completed' && (
                 <Button

@@ -15,7 +15,7 @@ interface Props {
   onSave(project: Project): Promise<boolean>
   onRemove(id: string): Promise<boolean>
   onOpenDraft(id: string): void
-  onWorkbench(): void
+  directory: React.ReactNode
 }
 
 export function ProjectView({
@@ -27,7 +27,7 @@ export function ProjectView({
   onSave,
   onRemove,
   onOpenDraft,
-  onWorkbench,
+  directory,
 }: Props) {
   const { modal } = App.useApp()
   const nameDialog = useNameDialog()
@@ -55,7 +55,7 @@ export function ProjectView({
                 onClick: () =>
                   modal.confirm({
                     title: '删除项目？',
-                    content: '只移除项目分组，保留聊天、定时任务和草稿。',
+                    content: '移除分组并解除目录绑定，保留会话历史和草稿。原编程任务将无法继续或写回。',
                     okText: '删除',
                     okButtonProps: { danger: true },
                     cancelText: '取消',
@@ -70,9 +70,7 @@ export function ProjectView({
           <Button type="text" aria-label="项目选项" icon={<MoreOutlined />} />
         </Dropdown>
       </div>
-      <Button icon={<FolderOpenOutlined />} onClick={onWorkbench}>
-        打开编程工作台
-      </Button>
+      {directory}
       <h2>
         聊天 <small>{chats.length}</small>
       </h2>

@@ -35,6 +35,7 @@ export function createClient(bridge: AgentBridge) {
     unbindWorkspace: (bindingId: string, generation: number) =>
       request({ type: 'unbindWorkspace', bindingId, generation }, 'board'),
     listTasks: (projectId: string) => request({ type: 'listTasks', projectId }, 'board'),
+    binding: async (projectId: string) => (await request({ type: 'listTasks', projectId, bindingOnly: true }, 'board')).binding,
     readTask: (taskId: string) => request({ type: 'readTask', taskId }, 'work'),
     readChange: async (taskId: string, changeId: string) =>
       (await request({ type: 'readChange', taskId, changeId }, 'change')).change,

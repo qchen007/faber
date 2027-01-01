@@ -1,5 +1,4 @@
 import {
-  CodeOutlined,
   FolderOpenOutlined,
   FolderOutlined,
   FormOutlined,
@@ -25,7 +24,6 @@ interface Props {
   onSave(project: Project): Promise<boolean>
   onOpenProject(id: string): void
   onNewChat(id: string): void
-  onWorkbench(): void
 }
 
 export function ProjectTree({
@@ -38,7 +36,6 @@ export function ProjectTree({
   onSave,
   onOpenProject,
   onNewChat,
-  onWorkbench,
 }: Props) {
   const { projects } = actions
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
@@ -105,16 +102,6 @@ export function ProjectTree({
     <div className={styles.tree}>
       <div className={styles.projectHeader}>
         <h2>项目</h2>
-        <Tooltip title="编程工作台">
-          <Button
-            type="text"
-            aria-label="编程工作台"
-            icon={<CodeOutlined />}
-            disabled={!ready}
-            size="small"
-            onClick={onWorkbench}
-          />
-        </Tooltip>
         <Tooltip title="新建项目">
           <Button
             type="text"

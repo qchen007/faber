@@ -66,6 +66,7 @@ export const inferenceRequest = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('generate'), runId: z.uuid(), model: modelRef, sessionId: z.uuid(),
     input: ordinary, history: z.array(historyTurn).max(maxHistoryTurns), estimatedTokens: z.int().positive().optional(),
+    codingHistory: z.literal(true).optional(),
   }).refine(({ input, history }) => {
     const encoder = new TextEncoder()
     let size = encoder.encode(input).byteLength

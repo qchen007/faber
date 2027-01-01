@@ -14,7 +14,13 @@ import { client, explain } from '../state/client'
 import styles from './ChatContext.module.css'
 
 export type Intent = 'chat' | CodingOptions['intent']
-const intents = { chat: '默认权限', analyze: '分析 · 只读', edit: '修改 · 生成候选', review: '审查 · 只读' }
+const intents = {
+  auto: '自动 · 按需使用工具',
+  chat: '普通聊天',
+  analyze: '分析 · 只读',
+  edit: '修改 · 生成候选',
+  review: '审查 · 只读',
+}
 
 export function useBinding(projectId?: string) {
   const [snapshot, setSnapshot] = useState<{ version: number; binding?: Repository }>()
@@ -24,9 +30,9 @@ export function useBinding(projectId?: string) {
     setSnapshot(undefined)
     if (projectId)
       void client
-        .listTasks(projectId)
-        .then((result) => {
-          if (live) setSnapshot({ version, binding: result.binding })
+        .binding(projectId)
+        .then((binding) => {
+          if (live) setSnapshot({ version, binding })
         })
         .catch(() => {})
     return () => {
@@ -69,7 +75,7 @@ export function Permission({
       }}
     >
       <Button size="small" type="text" aria-label="选择执行权限" icon={<SafetyOutlined />}>
-        {intents[intent]}
+        {intent === 'auto' ? '自动' : intents[intent]}
         <DownOutlined />
       </Button>
     </Dropdown>
@@ -77,6 +83,7 @@ export function Permission({
 }
 interface Props {
   project?: Project
+  existing?: boolean
   projects: Project[]
   disabled: boolean
   binding?: Repository
@@ -87,6 +94,7 @@ interface Props {
 }
 export function ChatContext({
   project,
+  existing,
   projects,
   disabled,
   binding,
@@ -122,7 +130,7 @@ export function ChatContext({
     })
   }
   return (
-    <div className={styles.context}>
+    <div className={styles.context} data-existing={existing || undefined}>
       <span className={styles.local}>
         <DesktopOutlined />
         本机
@@ -150,7 +158,7 @@ export function ChatContext({
       >
         <button
           className={`plain ${styles.select}`}
-          aria-label="选择会话项目"
+          aria-label={existing ? '更改会话项目' : '选择会话项目'}
           title={project?.name ?? '不在项目中'}
           type="button"
         >
@@ -159,23 +167,88 @@ export function ChatContext({
           <DownOutlined />
         </button>
       </Dropdown>
-      {project &&
-        (binding?.authorized ? (
-          <span className={styles.branch} title={binding.root}>
-            {binding.branch !== '非 Git 目录' && <BranchesOutlined />}
-            <span>{binding.branch === '非 Git 目录' ? '已绑定目录' : binding.branch}</span>
-          </span>
-        ) : (
+      {project && <Directory project={project} binding={binding} disabled={disabled} onBound={onBound} />}
+    </div>
+  )
+}
+
+export function Directory({
+  project,
+  binding,
+  disabled,
+  onBound,
+}: Pick<Props, 'binding' | 'disabled' | 'onBound'> & { project: Project }) {
+  const { message, modal } = App.useApp()
+  const [busy, setBusy] = useState(false)
+  async function update(remove = false) {
+    setBusy(true)
+    try {
+      if (remove && binding) await client.unbindWorkspace(binding.bindingId, binding.generation)
+      else if (!(await client.pickWorkspace(project.id))) return
+      onBound()
+    } catch (error) {
+      void message.error(explain(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className={styles.directory}>
+      {!binding?.authorized && (
+        <Button disabled={disabled} loading={busy} size="small" type="text" onClick={() => void update()}>
+          {binding ? '重新授权目录' : '绑定目录'}
+        </Button>
+      )}
+      {binding && (
+        <Dropdown
+          trigger={['click']}
+          disabled={disabled || busy}
+          menu={{
+            items: [
+              { key: 'root', label: binding.root ?? binding.name, disabled: true },
+              {
+                key: 'change',
+                label: '更换目录',
+                onClick: () =>
+                  modal.confirm({
+                    title: '更换项目目录？',
+                    content: '更换后原目录的编程任务将无法继续或写回。',
+                    okText: '选择目录',
+                    cancelText: '取消',
+                    onOk: () => update(),
+                  }),
+              },
+              {
+                key: 'remove',
+                label: '解除绑定',
+                danger: true,
+                onClick: () =>
+                  modal.confirm({
+                    title: '解除目录绑定？',
+                    content: '历史记录会保留，旧任务将无法继续或写回。',
+                    okText: '解除绑定',
+                    cancelText: '取消',
+                    onOk: () => update(true),
+                  }),
+              },
+            ],
+            style: { maxWidth: '70vw', overflowWrap: 'anywhere' },
+          }}
+        >
           <Button
-            disabled={disabled}
-            loading={busy}
-            size="small"
             type="text"
-            onClick={() => void folder(project.id)}
+            size="small"
+            aria-label="项目目录选项"
+            className={styles.branch}
+            title={binding.root ?? binding.name}
+            loading={busy}
           >
-            {binding ? '重新授权目录' : '绑定目录'}
+            {binding.branch !== '非 Git 目录' && <BranchesOutlined />}
+            <span>{binding.branch === '非 Git 目录' ? '项目目录' : binding.branch}</span>
+            <DownOutlined />
           </Button>
-        ))}
+        </Dropdown>
+      )}
     </div>
   )
 }

@@ -29,7 +29,7 @@ import {
   type Resource,
   removeResource,
 } from './resources'
-import { LogView, ProjectChanges, StartPage, WebView } from './Views'
+import { LogView, StartPage, WebView } from './Views'
 
 type Slot = { title: string; view: ReactNode }
 type Slots = Partial<Record<'changes' | 'checks' | 'sources' | 'disk', Slot>>
@@ -76,7 +76,10 @@ function title(item: Resource, slots?: Slots) {
     case 'log':
       return 'Agent 输出'
     default:
-      return slots?.[item.kind]?.title ?? '变更'
+      return (
+        slots?.[item.kind]?.title ??
+        { changes: '变更', checks: '检查', disk: '写入', sources: '证据' }[item.kind]
+      )
   }
 }
 function icon(item: Resource) {
@@ -101,14 +104,7 @@ function Split({ scope, children, projectId, binding, turns, slots }: Props) {
   const [layout, set] = useState<Layout>(() => {
     const saved = cache?.get(scope)
     if (saved) return saved.layout
-    const first = initialLayout()
-    if (!slots) return first
-    const tabs = (['changes', 'checks', 'sources', 'disk'] as const).map((kind) => ({
-      id: kind,
-      item: { kind },
-      temporary: false,
-    }))
-    return { ...first, tabs, active: 'changes', visible: true, width: 55 }
+    return initialLayout()
   })
   const [local, setLocal] = useState<PanelTarget | undefined>(() => cache?.get(scope)?.local)
   const [wide, maximize] = useState(false)
@@ -176,7 +172,7 @@ function Split({ scope, children, projectId, binding, turns, slots }: Props) {
   function viewer(item: Resource) {
     switch (item.kind) {
       case 'home':
-        return <StartPage projectId={projectId} review={!!slots} />
+        return <StartPage review={!!slots} />
       case 'web':
         return (
           <WebView
@@ -215,13 +211,22 @@ function Split({ scope, children, projectId, binding, turns, slots }: Props) {
         )
       default:
         if (slots?.[item.kind]) return <div className={styles.document}>{slots[item.kind]?.view}</div>
-        if (projectId && item.kind === 'changes') return <ProjectChanges projectId={projectId} />
         return <p className={styles.info}>当前会话没有此类记录。</p>
     }
   }
   return (
     <PanelContext
-      value={{ target, root: local ? undefined : root, open, choose, toggle, visible: layout.visible }}
+      value={{
+        target,
+        root: local ? undefined : root,
+        open,
+        choose,
+        toggle,
+        visible: layout.visible,
+        showConversation: () => {
+          if (layout.visible && (wide || (area.current?.clientWidth ?? 0) <= 670)) toggle()
+        },
+      }}
     >
       <div className={styles.split} ref={area}>
         <div className={styles.conversation}>{children}</div>

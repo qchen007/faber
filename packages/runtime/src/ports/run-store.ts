@@ -35,9 +35,9 @@ export interface RunStore extends RevisionStore {
   action?(runId: string, callId: string): StepRecord['action']
   find(runId: string): RecordEntry | undefined
   byRequest(requestId: string): { entry: RecordEntry; operation: string; options?: StartOptions } | undefined
-  chatState(sessionId: string): Pick<Chat, 'preferences' | 'contextStartTaskId'> | undefined
+  chatState(sessionId: string): Pick<Chat, 'projectId' | 'preferences' | 'contextStartTaskId' | 'contextStartRunId'> | undefined
   hasActivePrompt(sessionId: string): boolean
-  contextTurns(sessionId: string, afterTaskId?: string): Iterable<ContextTurn>
+  contextTurns(sessionId: string, afterTaskId?: string, afterRunId?: string): Iterable<ContextTurn>
   latest(taskId: string): RecordEntry | undefined
   history(): RecordEntry[]
   conversation(sessionId: string): RecordEntry[]
@@ -49,6 +49,7 @@ export interface RunStore extends RevisionStore {
 }
 
 export interface ContextTurn {
+  coding?: boolean
   runId: string
   user: string
   assistant: string

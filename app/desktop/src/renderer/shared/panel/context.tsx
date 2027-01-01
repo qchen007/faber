@@ -7,6 +7,7 @@ interface PanelActions {
   target?: PanelTarget
   open(item: Resource, temporary?: boolean): void
   toggle(): void
+  showConversation(): void
   visible: boolean
   choose(): Promise<void>
 }

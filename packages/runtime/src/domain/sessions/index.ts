@@ -20,7 +20,7 @@ const preferences = {
 export const startOptions = z.union([
   z.strictObject({ ...preferences, mode: z.literal('chat').optional() }),
   agentOptions.extend(preferences),
-  codingOptions.extend({ initialProjectId: z.never().optional(), initialPreferences: z.never().optional(), single: z.never().optional() }),
+  codingOptions.extend(preferences),
 ])
 export type StartOptions = z.infer<typeof startOptions>
 export const chat = z.strictObject({
@@ -28,6 +28,7 @@ export const chat = z.strictObject({
   activity: z.enum(['running','approval','paused']).optional(),
   preferences: chatPreferences.optional(),
   contextStartTaskId: z.uuid().optional(),
+  contextStartRunId: z.uuid().optional(),
 })
 export const schedule = z.strictObject({
   id: z.uuid(), name, projectId, command: inputText.regex(/^\//),
@@ -41,7 +42,6 @@ export const draftSummary = z.strictObject({
   input: z.string(), version: z.int().positive(), createdAt: z.int(),
 })
 export const workspace = z.strictObject({
-  lastCoding: z.strictObject({ projectId: z.uuid(), updatedAt: z.int() }).optional(),
   projects: z.array(project), chats: z.array(chat), schedules: z.array(schedule), drafts: z.array(draftSummary),
 })
 export const workspaceChange = z.discriminatedUnion('type', [

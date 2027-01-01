@@ -8,7 +8,7 @@ export const workspaceSchema = `
   ) STRICT;
   CREATE TABLE IF NOT EXISTS chat_settings (
     sessionId TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
-    preferences TEXT, contextStartTaskId TEXT, updatedAt INTEGER NOT NULL
+    preferences TEXT, contextStartTaskId TEXT, contextStartRunId TEXT, updatedAt INTEGER NOT NULL
   ) STRICT;
   CREATE TABLE IF NOT EXISTS run_contexts (
     runId TEXT PRIMARY KEY REFERENCES runs(runId) ON DELETE CASCADE,
@@ -22,10 +22,12 @@ export const workspaceSchema = `
   CREATE INDEX IF NOT EXISTS tasks_by_session ON tasks(sessionId);
   CREATE INDEX IF NOT EXISTS revisions_by_run ON revisions(runId);
 
-  INSERT OR IGNORE INTO chats(id, title, updatedAt)
-  SELECT sessionId, substr(input, 1, 50), createdAt FROM tasks t WHERE NOT EXISTS (
-    SELECT 1 FROM runs r JOIN work_runs w USING(runId) WHERE r.taskId=t.taskId
-  ) ORDER BY rowid;
+  -- Older repository tasks had session ids but no chat. Keep renamed/moved chats intact.
+  INSERT OR IGNORE INTO chats(id, title, updatedAt, projectId)
+  SELECT t.sessionId, substr(t.input, 1, 50), t.createdAt, (
+    SELECT p.id FROM runs r JOIN work_runs w USING(runId) JOIN projects p ON p.id=w.projectId
+    WHERE r.taskId=t.taskId LIMIT 1
+  ) FROM tasks t ORDER BY t.rowid;
   UPDATE chats SET updatedAt = max(updatedAt, coalesce((
     SELECT max(r.updatedAt) FROM runs r JOIN tasks t USING(taskId) WHERE t.sessionId = chats.id
   ), updatedAt));

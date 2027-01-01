@@ -1,6 +1,7 @@
-import { Button, Spin } from 'antd'
+import { Button, type InputRef, Spin } from 'antd'
 import { Activity, useEffect, useRef, useState } from 'react'
 import styles from './App.module.css'
+import { useReview } from './features/chat/coding/Review'
 import { Composer } from './features/chat/composer/Composer'
 import { Messages } from './features/chat/messages/Messages'
 import { useChatInputs } from './features/chat/use-chat-inputs'
@@ -11,11 +12,10 @@ import { ProjectView } from './features/projects/ProjectView'
 import { Search } from './features/projects/Search'
 import { Schedules } from './features/schedules/Schedules'
 import { Settings, SettingsMenu, type SettingsSection } from './features/settings/Settings'
-import { Workbench } from './features/workbench/Workbench'
 import { RevisionDialog } from './shared/artifacts/RevisionDialog'
 import { Mark } from './shared/Brand'
 import { PanelCache, PanelToggle, WorkArea } from './shared/panel/WorkArea'
-import { ChatContext, type Intent, Permission, useBinding } from './shell/ChatContext'
+import { ChatContext, Directory, type Intent, Permission, useBinding } from './shell/ChatContext'
 import { Header, ModelPicker } from './shell/Header'
 import { type Route, Sidebar } from './shell/Sidebar'
 import { useChatSearch } from './shell/use-chat-search'
@@ -27,8 +27,11 @@ import { projectContents } from './state/workspace'
 
 export function App({ settings }: { settings: SettingsController }) {
   const inputs = useChatInputs()
+  const editor = useRef<InputRef>(null)
   const [draftProject, setDraftProject] = useState<string>()
-  const [intent, setIntent] = useState<Intent>('chat')
+  const [choice, setIntent] = useState<Intent>()
+  const [acceptance, setAcceptance] = useState('')
+  const [resume, setResume] = useState<{ runId: string; enabled: boolean }>()
   const [selectedRoute, navigate] = useState<Route>()
   const [section, setSection] = useState<SettingsSection>()
   const models = useModels(section === 'models')
@@ -39,12 +42,7 @@ export function App({ settings }: { settings: SettingsController }) {
   const [collapsed, setCollapsed] = useState(false)
   const [artifact, setArtifact] = useState<string>()
   const { enterToSend } = settings.value
-  const recent = workspace.lastCoding
-  const route: Route =
-    selectedRoute ??
-    (recent && recent.updatedAt > (workspace.latest?.updatedAt ?? 0)
-      ? { page: 'workbench', projectId: recent.projectId }
-      : { page: 'chat' })
+  const route: Route = selectedRoute ?? { page: 'chat' }
   const { page } = route
   const chat = workspace.chats.find((c) => c.id === active)
   const session = useChatPreferences(active, chat, models.catalog, runtime.configureChat)
@@ -55,24 +53,49 @@ export function App({ settings }: { settings: SettingsController }) {
   const lastContext = turns.findLast((entry) => entry.run.context)?.run.context
   const schedule = workspace.scheduleById.get(active)
   const project = projects.find(
-    (p) =>
-      p.id ===
-      (route.page === 'project' || route.page === 'workbench'
-        ? route.projectId
-        : chat
-          ? chat.projectId
-          : draftProject),
+    (p) => p.id === (route.page === 'project' ? route.projectId : chat ? chat.projectId : draftProject),
   )
   const repository = useBinding(project?.id)
   const binding = repository.binding
   const toolsReady =
     !!selected?.ready && selected.connection.protocol === 'chat' && selected.model.capabilities.tools
-  const coding = !chat && binding?.authorized && intent !== 'chat'
-  const view = useRef('')
-  useEffect(() => {
-    view.current = page === 'chat' ? active : ''
-  }, [page, active])
+  const previous = turns.findLast((e) => e.run.agent?.spec.mode === 'coding')?.run.agent?.spec
+  const intent =
+    choice ??
+    (previous?.mode === 'coding' && previous.bindingId === binding?.bindingId ? previous.intent : 'auto')
+  const coding = !!binding?.authorized && intent !== 'chat' && (toolsReady || intent !== 'auto')
   const input = inputs.read(active)
+  const review = useReview({
+    turns,
+    binding,
+    persistent,
+    refresh: () => {
+      void runtime.refreshConversation()
+      void runtime.refreshWorkspace()
+    },
+    onContinue: (target, reference) => {
+      setIntent(target.intent)
+      setResume({ runId: target.fromRunId, enabled: true })
+      if (reference)
+        inputs.change(active, [input.text, `${reference} `].filter(Boolean).join('\n').slice(0, 4000))
+      editor.current?.focus({ cursor: 'end' })
+    },
+  })
+  const checkpoint = review.checkpoint
+  const followUp =
+    coding &&
+    checkpoint &&
+    checkpoint.intent === intent &&
+    (resume?.runId === checkpoint.fromRunId
+      ? resume.enabled
+      : review.suggest &&
+        preferences.contextEnabled &&
+        !single &&
+        (chat?.contextStartRunId
+          ? chat.contextStartRunId !== checkpoint.fromRunId
+          : chat?.contextStartTaskId !== checkpoint.taskId))
+      ? checkpoint
+      : undefined
   const sending = runtime.submitting
   const target = workspace.chats.find((c) => c.id === runtime.uncertain?.sessionId)
   const empty = !turns.length
@@ -83,7 +106,9 @@ export function App({ settings }: { settings: SettingsController }) {
   }
   function openChat(id?: string) {
     setDraftProject(undefined)
-    setIntent('chat')
+    setIntent(undefined)
+    setResume(undefined)
+    setAcceptance('')
     closeSearch()
     setSection(undefined)
     runtime.select(id)
@@ -193,7 +218,6 @@ export function App({ settings }: { settings: SettingsController }) {
             selectedProject={route.page === 'project' ? route.projectId : undefined}
             onSave={runtime.saveProject}
             onNewChat={newProjectChat}
-            onWorkbench={() => navigate({ page: 'workbench', projectId: project?.id })}
             onOpenProject={openProject}
           />
         </Sidebar>
@@ -215,6 +239,7 @@ export function App({ settings }: { settings: SettingsController }) {
                 projectId={project?.id}
                 binding={binding}
                 turns={turns}
+                slots={review.slots}
               >
                 {header}
                 {loading ? (
@@ -230,7 +255,9 @@ export function App({ settings }: { settings: SettingsController }) {
                       <Messages
                         key={`messages-${active}`}
                         turns={turns}
+                        review={review}
                         contextStartTaskId={chat?.contextStartTaskId}
+                        contextStartRunId={chat?.contextStartRunId}
                         progress={runtime.progress}
                         canRetry={canSend}
                         onResend={
@@ -251,34 +278,60 @@ export function App({ settings }: { settings: SettingsController }) {
                     )}
                     {!schedule && (
                       <Composer
+                        editor={editor}
                         key={`${active}-${project?.id ?? ''}`}
                         sessionId={active}
                         toolsReady={toolsReady}
                         modelPicker={modelPicker}
                         modelReady={available}
                         coding={coding}
-                        contextBar={
-                          !chat && (
-                            <ChatContext
-                              key={active}
-                              {...{ project, projects, binding }}
-                              save={runtime.saveProject}
-                              refresh={runtime.refreshWorkspace}
-                              onBound={repository.refresh}
-                              disabled={pending || !ready}
-                              onSelect={(id) => {
-                                setDraftProject(id)
-                                setIntent('chat')
-                              }}
-                            />
+                        automatic={intent === 'auto'}
+                        acceptance={acceptance}
+                        onAcceptance={setAcceptance}
+                        followUp={
+                          followUp && (
+                            <div className={styles.followUp}>
+                              <span title={followUp.title}>
+                                继续{followUp.version ? `候选 v${followUp.version}` : '上次任务'} ·{' '}
+                                {followUp.title}
+                              </span>
+                              <Button
+                                size="small"
+                                type="text"
+                                onClick={() => setResume({ runId: followUp.fromRunId, enabled: false })}
+                              >
+                                另起任务
+                              </Button>
+                            </div>
                           )
                         }
+                        contextBar={
+                          <ChatContext
+                            existing={!!chat}
+                            key={active}
+                            {...{ project, projects, binding }}
+                            save={runtime.saveProject}
+                            refresh={runtime.refreshWorkspace}
+                            onBound={repository.refresh}
+                            disabled={pending || !ready}
+                            onSelect={(id) => {
+                              if (chat) void runtime.updateChat(active, { projectId: id ?? null })
+                              else setDraftProject(id)
+                              setIntent(undefined)
+                              setResume(undefined)
+                              setAcceptance('')
+                            }}
+                          />
+                        }
                         permission={
-                          !chat && binding?.authorized ? (
+                          binding?.authorized ? (
                             <Permission
-                              intent={intent}
+                              intent={intent === 'auto' && !toolsReady ? 'chat' : intent}
                               disabled={pending}
-                              onChange={setIntent}
+                              onChange={(value) => {
+                                setIntent(value)
+                                setResume(undefined)
+                              }}
                               available={toolsReady}
                             />
                           ) : undefined
@@ -288,38 +341,65 @@ export function App({ settings }: { settings: SettingsController }) {
                           enabled: preferences.contextEnabled,
                           single,
                           last:
-                            lastContext?.afterTaskId === chat?.contextStartTaskId ? lastContext : undefined,
+                            lastContext?.afterTaskId === chat?.contextStartTaskId &&
+                            lastContext?.afterRunId === chat?.contextStartRunId
+                              ? lastContext
+                              : undefined,
                           onSingle: (value) => inputs.onlyOnce(active, value),
                           onEnabled: (value) => {
                             inputs.onlyOnce(active, false)
                             void session.update({ contextEnabled: value })
                           },
-                          onReset: () => runtime.resetContext(active),
+                          onReset: () => {
+                            setResume(undefined)
+                            return runtime.resetContext(active)
+                          },
                         }}
                         {...{ commands, empty, enterToSend }}
-                        canSend={canSend && (!coding || toolsReady)}
+                        canSend={
+                          canSend &&
+                          (!coding ||
+                            (toolsReady && !review.loading) ||
+                            input.text.trimStart().startsWith('/'))
+                        }
                         input={input.text}
                         isSubmitting={sending?.sessionId === active && sending.source !== 'retry'}
                         onChange={(text) => inputs.change(active, text)}
                         onSubmit={(command) => {
                           const options = session.options(single && !command.input.startsWith('/'))
-                          if (coding && binding && selected) {
-                            void runtime
-                              .submit({
-                                ...inputs.prepare(active, command),
-                                options: {
-                                  mode: 'coding',
-                                  intent,
-                                  acceptance: '',
-                                  bindingId: binding.bindingId,
-                                  generation: binding.generation,
-                                  modelId: selected.model.id,
-                                },
+                          if (
+                            coding &&
+                            binding &&
+                            selected &&
+                            !command.agent &&
+                            !command.input.startsWith('/')
+                          ) {
+                            const prepared = inputs.prepare(active, command)
+                            if (followUp) {
+                              const { taskId, fromRunId, changeId } = followUp
+                              void runtime.submit({
+                                ...prepared,
+                                options,
+                                followUp: { taskId, fromRunId, changeId, modelId: selected.model.id },
                               })
-                              .then((ok) => {
-                                if (ok && view.current === active)
-                                  navigate({ page: 'workbench', projectId: binding.projectId })
-                              })
+                            } else {
+                              void runtime
+                                .submit({
+                                  ...prepared,
+                                  options: {
+                                    ...options,
+                                    mode: 'coding',
+                                    intent,
+                                    acceptance,
+                                    bindingId: binding.bindingId,
+                                    generation: binding.generation,
+                                    modelId: selected.model.id,
+                                  },
+                                })
+                                .then((ok) => {
+                                  if (ok) setAcceptance((old) => (old === acceptance ? '' : old))
+                                })
+                            }
                             return
                           }
                           const initialProjectId = !chat ? project?.id : undefined
@@ -337,21 +417,17 @@ export function App({ settings }: { settings: SettingsController }) {
             ) : (
               header
             )}
-            {route.page === 'workbench' && (
-              <Workbench
-                projects={projects}
-                projectId={route.projectId ?? recent?.projectId}
-                catalog={models.catalog}
-                persistent={persistent}
-                refresh={runtime.refreshWorkspace}
-                select={(projectId) => navigate({ page: 'workbench', projectId })}
-                onModels={() => setSection('models')}
-              />
-            )}
             {page === 'project' && project && (
               <ProjectView
                 project={project}
-                onWorkbench={() => navigate({ page: 'workbench', projectId: project.id })}
+                directory={
+                  <Directory
+                    project={project}
+                    binding={binding}
+                    disabled={pending || !ready}
+                    onBound={repository.refresh}
+                  />
+                }
                 actions={actions}
                 {...projectContents(workspace, project.id)}
                 onOpenDraft={setArtifact}

@@ -62,26 +62,12 @@ export class RunManager {
     if (spec && !this.executor.agent) throw new UserError('Agent 功能未启用。')
     if (spec?.mode === 'export' && !exporting) throw new UserError('请核对目标后从指定修订重新导出。')
     const planning = coding && ['work', 'continue'].includes(coding.spec.purpose)
-    const route = planning ? this.executor.currentModel?.(coding.spec.modelId) : undefined
-    if (planning && !route?.tools) throw new UserError('请选择支持工具调用的 Chat Completions 模型。')
-    const { model, context, history } = coding
-      ? {
-          model: route?.ref,
-          context: route
-            ? {
-                version: 1 as const,
-                mode: 'single' as const,
-                sourceRunIds: [],
-                estimatedTokens: 1,
-                contextWindow: route.contextWindow,
-                truncated: false,
-              }
-            : undefined,
-          history: [],
-        }
-      : exporting
+    const { model, context, history } =
+      exporting || (coding && !planning)
         ? { model: undefined, context: undefined, history: [] }
-        : preparePrompt(this.store, this.executor, task, previous, options)
+        : preparePrompt(this.store, this.executor, task, coding ? undefined : previous,
+            coding?.command?.type === 'continueTask' ? { single: coding.command.single } : options, coding?.spec)
+    if (planning && !model) throw new UserError('请选择支持工具调用的模型。')
     if (spec?.mode === 'agent' && !model) throw new UserError('请选择支持工具调用的模型。')
     const run: Run = {
       ...(spec && {
