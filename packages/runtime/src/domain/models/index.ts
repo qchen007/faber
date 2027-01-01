@@ -118,8 +118,6 @@ export const connectionView = connectionFields.extend({
   revision: z.int().positive(),
   models: z.array(modelDefinition).max(2000),
   credential: z.enum(['none', 'saved', 'session', 'unavailable']),
-  approved: z.boolean(),
-  historyApproved: z.boolean().optional(),
 })
 export type ModelConnection = z.infer<typeof connectionView>
 export const modelCatalog = z.strictObject({

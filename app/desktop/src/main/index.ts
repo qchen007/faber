@@ -6,7 +6,6 @@ import { launchRuntime } from './processes/runtime'
 import { Vault } from './credentials/vault'
 import { ModelsStore } from './models/store'
 import { ModelService } from './models/service'
-import { confirmChat } from './ipc/models'
 
 if (!app.requestSingleInstanceLock()) {
   app.quit()
@@ -26,7 +25,7 @@ if (!app.requestSingleInstanceLock()) {
     const directory = app.getPath('userData')
     const models = new ModelsStore(directory, await Vault.open(directory))
     await models.load()
-    const runtime = launchRuntime(new ModelService(models, confirmChat),settings.current.persistHistory)
+    const runtime = launchRuntime(new ModelService(models),settings.current.persistHistory)
     openWindow(runtime, settings)
     app.on('activate', () => {
       if (!BrowserWindow.getAllWindows().length) openWindow(runtime, settings)

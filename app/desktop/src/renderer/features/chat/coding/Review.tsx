@@ -32,12 +32,12 @@ const receipts: Record<string, string> = {
 export type Checkpoint = FollowUp & {
   title: string
   version: number
-  intent: 'auto' | 'edit' | 'review' | 'analyze'
 }
 
 type Props = {
   turns: Entry[]
   binding?: Repository
+  readOnly: boolean
   persistent: boolean
   refresh: () => void
   onContinue: (checkpoint: Checkpoint, reference?: string) => void
@@ -53,7 +53,7 @@ export interface Review {
   suggest?: boolean
 }
 
-export function useReview({ turns, binding, persistent, refresh, onContinue }: Props): Review {
+export function useReview({ turns, binding, readOnly, persistent, refresh, onContinue }: Props): Review {
   const { message, modal } = App.useApp()
   const [selection, select] = useState<{ taskId: string; latest?: string }>()
   const coding = turns.filter(({ run }) => {
@@ -225,7 +225,6 @@ export function useReview({ turns, binding, persistent, refresh, onContinue }: P
           changeId: current?.changeId ?? null,
           title: task.input,
           version: versions.length,
-          intent: spec.intent,
         }
       : undefined
   const panels = [
@@ -375,7 +374,6 @@ export function useReview({ turns, binding, persistent, refresh, onContinue }: P
   const suggest = decision !== 'accepted' && !!checkpoint?.changeId && run.runId === turns.at(-1)?.run.runId
   const card = (
     <div className={styles.card}>
-      {spec.acceptance && <small>验收要求 · {spec.acceptance}（需人工确认）</small>}
       {!bound && <small>原目录未授权或绑定已变更。请在原项目重新授权。</small>}
       {current && (
         <div className={styles.summary}>
@@ -401,12 +399,12 @@ export function useReview({ turns, binding, persistent, refresh, onContinue }: P
       )}
       {current && !running && bound && latest && (
         <div className={styles.line}>
-          {canReview && decision !== 'accepted' && (
+          {canReview && !readOnly && decision !== 'accepted' && (
             <Button type="primary" disabled={locked} onClick={() => review('accepted')}>
               接受此版本
             </Button>
           )}
-          {canReview && decision === 'accepted' && persistent && (
+          {canReview && !readOnly && decision === 'accepted' && persistent && (
             <Button type="primary" disabled={locked} onClick={() => execute('applyChangeSet')}>
               核对并应用
             </Button>
@@ -447,7 +445,7 @@ export function useReview({ turns, binding, persistent, refresh, onContinue }: P
               核对磁盘
             </Button>
           )}
-          {!unknown && confirmed.size > 0 && !current.reverse && (
+          {!readOnly && !unknown && confirmed.size > 0 && !current.reverse && (
             <Button disabled={locked} onClick={() => execute('reverseChange')}>
               生成反向差异
             </Button>

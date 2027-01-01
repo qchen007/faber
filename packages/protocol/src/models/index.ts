@@ -45,7 +45,6 @@ export const modelCommand = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('saveConnection'), ...write }),
   z.strictObject({ type: z.literal('test'), ...write }),
   z.strictObject({ type: z.literal('deleteConnection'), ...saved }),
-  z.strictObject({ type: z.literal('revoke'), ...saved }),
   z.strictObject({ type: z.literal('discover'), ...saved }),
   z.strictObject({ type: z.literal('saveModel'), ...saved, model: modelDefinition }),
   z.strictObject({ type: z.literal('deleteModel'), ...saved, modelId: z.uuid() }),
@@ -66,7 +65,6 @@ export const inferenceRequest = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('generate'), runId: z.uuid(), model: modelRef, sessionId: z.uuid(),
     input: ordinary, history: z.array(historyTurn).max(maxHistoryTurns), estimatedTokens: z.int().positive().optional(),
-    codingHistory: z.literal(true).optional(),
   }).refine(({ input, history }) => {
     const encoder = new TextEncoder()
     let size = encoder.encode(input).byteLength

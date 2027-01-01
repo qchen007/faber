@@ -11,7 +11,7 @@ import type { HostResult } from './requests'
 import type { RunManager } from './runs/run-manager'
 
 function available(store: RunStore) {
-  if (!store.work) throw new UserError('编程功能不可用。')
+  if (!store.work) throw new UserError('项目目录不可用。')
   return store.work
 }
 export function startWork(
@@ -19,28 +19,29 @@ export function startWork(
   manager: RunManager,
   task: Task,
   requestId: string,
-  options: Extract<StartOptions, { mode: 'coding' }>,
+  options: StartOptions | undefined,
+  target: Pick<CodingSpec, 'bindingId' | 'generation' | 'modelId'>,
 ): HostResult {
   const work = available(store)
-  if (work.active()) throw new UserError('已有编程任务运行中。')
-  work.root(options)
-  const projectId = work.project(options.bindingId)
+  if (work.active()) throw new UserError('已有项目任务运行中。')
+  work.root(target)
+  const projectId = work.project(target.bindingId)
   const chat = store.chatState(task.sessionId)
   if (
     (chat && chat.projectId !== projectId) ||
-    (options.initialProjectId && options.initialProjectId !== projectId)
+    (options?.initialProjectId && options.initialProjectId !== projectId)
   )
     throw new UserError('会话与目录所属项目不一致，请重新选择项目。')
   if (store.schedules().some((item) => item.id === task.sessionId))
-    throw new UserError('定时任务不能执行项目编程。')
+    throw new UserError('定时任务不能使用项目工具。')
   if (task.input.startsWith('/')) throw new UserError('请使用本地命令入口。')
-  const { mode, bindingId, generation, intent, acceptance, modelId } = options
+  const { bindingId, generation, modelId } = target
   const spec: CodingSpec = {
-    mode,
+    mode: 'coding',
     bindingId,
     generation,
-    intent,
-    acceptance,
+    intent: options?.mode === 'coding' ? options.intent : 'auto',
+    acceptance: options?.mode === 'coding' ? options.acceptance : '',
     modelId,
     purpose: 'work',
     changeId: null,
@@ -75,7 +76,7 @@ export function workRequest(store: RunStore, manager: RunManager, cmd: WorkComma
   const taskId = cmd.taskId
   const latest = store.latest(taskId)
   const old = latest?.run.agent?.spec
-  if (!latest || old?.mode !== 'coding') throw new UserError('未找到编程任务。')
+  if (!latest || old?.mode !== 'coding') throw new UserError('未找到项目任务。')
   const read = (): HostResult => ({
     kind: 'work',
     entries: work.runs(taskId).map((key) => store.find(key)!),
@@ -84,8 +85,13 @@ export function workRequest(store: RunStore, manager: RunManager, cmd: WorkComma
   if (cmd.type === 'readTask') return read()
   const prev = work.previous(cmd)
   if (prev) return cmd.type === 'reviewChange' ? read() : { kind: 'entry', entry: store.find(prev)! }
-  if (store.chatState(latest.task.sessionId)?.projectId !== work.project(old.bindingId))
+  const chat = store.chatState(latest.task.sessionId)
+  if (chat?.projectId !== work.project(old.bindingId))
     throw new UserError('此任务不属于当前项目，请将会话移回原项目。')
+  if (chat.preferences?.permission === 'read' &&
+      (cmd.type === 'applyChangeSet' || cmd.type === 'reverseChange' ||
+       (cmd.type === 'reviewChange' && cmd.decision === 'accepted')))
+    throw new UserError('当前会话仅可查看，无法修改项目文件。')
   if (store.hasActivePrompt(latest.task.sessionId)) throw new UserError('请等待当前会话运行结束。')
   const detail = work.detail(taskId)
   const version = detail.versions.at(-1)
@@ -108,7 +114,7 @@ export function workRequest(store: RunStore, manager: RunManager, cmd: WorkComma
     work.review(cmd)
     return read()
   }
-  if (work.active()) throw new UserError('已有编程任务运行中。')
+  if (work.active()) throw new UserError('已有项目任务运行中。')
   work.root(old)
   if (cmd.type === 'applyChangeSet') {
     if (!store.persistent) throw new UserError('临时模式只预览。请启用本机历史以保留写入回执。')

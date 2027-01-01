@@ -50,6 +50,17 @@ export function useWorkspace() {
     workspace,
     refreshWorkspace,
     failed,
+    async createProject() {
+      const id = crypto.randomUUID()
+      try {
+        const board = await client.pickWorkspace(id)
+        if (!board?.binding) return
+        await refreshWorkspace()
+        return id
+      } catch (cause) {
+        void message.error(explain(cause))
+      }
+    },
     saveProject: (project: Project) => change({ type: 'saveProject', project }),
     removeProject: (id: string) => change({ type: 'removeProject', id }),
     createChat: (projectId: string, id: string) => change({ type: 'createChat', projectId, id }),

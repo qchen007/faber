@@ -59,6 +59,11 @@ export class RunManager {
               check: options.check,
             }
           : previous?.agent?.spec
+    const chat = spec && this.store.chatState(task.sessionId)
+    const preferences = chat?.preferences ?? options?.initialPreferences
+    const permission = preferences?.permission ?? (spec?.mode === 'coding' || chat?.projectId || options?.initialProjectId ? 'project' : 'read')
+    if (spec?.mode === 'agent' && (spec.patch || spec.check) && permission !== 'full')
+      throw new UserError('修改或检查所选附件需要完全权限。')
     if (spec && !this.executor.agent) throw new UserError('Agent 功能未启用。')
     if (spec?.mode === 'export' && !exporting) throw new UserError('请核对目标后从指定修订重新导出。')
     const planning = coding && ['work', 'continue'].includes(coding.spec.purpose)
@@ -73,6 +78,7 @@ export class RunManager {
       ...(spec && {
         agent: {
           spec,
+          ...(spec.mode !== 'export' && { permission }),
           turn: 0,
           controlVersion: 0,
           tokens: 0,

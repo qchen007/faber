@@ -1,13 +1,18 @@
 import { expect, test } from 'vitest'
-import { withDesktop } from './desktop'
+import { selectFolder, withDesktop } from './desktop'
 
 test('项目内聊天支持搜索、移出、归档和恢复，草稿跟随所属会话', async () => {
-  await withDesktop(async (page) => {
+  await withDesktop(async (page, app) => {
     const button = (name: string) => page.getByRole('button', { name })
     expect(await button('成果').count()).toBe(0)
+    await selectFolder(app)
     await button('新建项目').click()
-    await page.getByRole('textbox', { name: '新建项目' }).fill('产品研发')
-    await page.getByRole('dialog').getByRole('button', { name: '保存' }).click()
+    await button('创建第一个项目').waitFor()
+    await selectFolder(app, '产品研发')
+    await button('新建项目').click()
+    await page.getByRole('heading', { name: '产品研发' }).waitFor()
+    const created = await page.evaluate(() => window.agent.request({ type: 'workspace' }))
+    expect(created.kind === 'workspace' && created.workspace.projects).toHaveLength(1)
     await button('在项目中新建聊天').click()
     const editor = page.getByRole('textbox', { name: '聊天输入框' })
     await editor.fill('/skill create 发布记录')
@@ -40,11 +45,10 @@ test('项目内聊天支持搜索、移出、归档和恢复，草稿跟随所�
 
 test('定时任务可暂停、立即执行和查看记录，重启后保留计划', async () => {
   await withDesktop(
-    async (page) => {
+    async (page, app) => {
       const button = (name: string) => page.getByRole('button', { name })
+      await selectFolder(app, '计划项目')
       await button('新建项目').click()
-      await page.getByRole('textbox', { name: '新建项目' }).fill('计划项目')
-      await page.getByRole('dialog').getByRole('button', { name: '保存' }).click()
       await page.getByRole('heading', { name: '计划项目' }).waitFor()
       await button('定时任务').click()
       await button('新建定时任务').click()

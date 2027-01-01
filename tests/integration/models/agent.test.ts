@@ -73,7 +73,7 @@ test('T11 获取凭据期间连接版本变化时零发送，准备句柄不能�
   const service = new AgentRequests({
     resolve: () => {
       if (changed) throw Error('changed')
-      return { model, connection, approved: false }
+      return { model, connection }
     },
     key: async () => {
       changed = true

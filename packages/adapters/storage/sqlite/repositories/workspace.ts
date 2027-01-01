@@ -69,7 +69,8 @@ export function applyChange(db: DatabaseSync, change: WorkspaceChange) {
       if (db.prepare('SELECT 1 FROM projects WHERE name=? COLLATE NOCASE AND id<>?').get(name, id)) {
         throw new UserError('已有同名项目。')
       }
-      db.prepare('INSERT INTO projects VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name').run(id, name)
+      if (!db.prepare('UPDATE projects SET name=? WHERE id=?').run(name, id).changes)
+        throw new UserError('请先选择本地文件夹创建项目。')
       return
     }
     case 'removeProject':
@@ -124,7 +125,7 @@ export function applyChange(db: DatabaseSync, change: WorkspaceChange) {
         if (change.projectId !== undefined && db.prepare(`SELECT 1 FROM tasks JOIN runs USING(taskId)
           JOIN work_runs USING(runId) LEFT JOIN action_calls a USING(runId) WHERE sessionId=? AND
           (status IN ('queued','running') OR (a.operation='write' AND a.state IN ('unknown','dispatchCommitted')))`).get(id))
-          throw new UserError('请先结束编程任务并核对文件写入。')
+          throw new UserError('请先结束项目任务并核对文件写入。')
         const result = db.prepare(`UPDATE chats SET title=coalesce(?,title), pinned=coalesce(?,pinned),
           archived=coalesce(?,archived), projectId=CASE WHEN ? THEN ? ELSE projectId END WHERE id=?`)
           .run(change.title ?? null, change.pinned == null ? null : Number(change.pinned),

@@ -15,7 +15,7 @@ import { Settings, SettingsMenu, type SettingsSection } from './features/setting
 import { RevisionDialog } from './shared/artifacts/RevisionDialog'
 import { Mark } from './shared/Brand'
 import { PanelCache, PanelToggle, WorkArea } from './shared/panel/WorkArea'
-import { ChatContext, Directory, type Intent, Permission, useBinding } from './shell/ChatContext'
+import { ChatContext, Directory, Permission, useBinding } from './shell/ChatContext'
 import { Header, ModelPicker } from './shell/Header'
 import { type Route, Sidebar } from './shell/Sidebar'
 import { useChatSearch } from './shell/use-chat-search'
@@ -29,8 +29,6 @@ export function App({ settings }: { settings: SettingsController }) {
   const inputs = useChatInputs()
   const editor = useRef<InputRef>(null)
   const [draftProject, setDraftProject] = useState<string>()
-  const [choice, setIntent] = useState<Intent>()
-  const [acceptance, setAcceptance] = useState('')
   const [resume, setResume] = useState<{ runId: string; enabled: boolean }>()
   const [selectedRoute, navigate] = useState<Route>()
   const [section, setSection] = useState<SettingsSection>()
@@ -49,8 +47,6 @@ export function App({ settings }: { settings: SettingsController }) {
   const { preferences, selected, unavailable } = session
   const available = !!selected?.ready
   const canSend = runtime.canSend && !session.saving && (commands.length > 0 || available)
-  const single = !!inputs.single[active] && preferences.contextEnabled
-  const lastContext = turns.findLast((entry) => entry.run.context)?.run.context
   const schedule = workspace.scheduleById.get(active)
   const project = projects.find(
     (p) => p.id === (route.page === 'project' ? route.projectId : chat ? chat.projectId : draftProject),
@@ -59,22 +55,18 @@ export function App({ settings }: { settings: SettingsController }) {
   const binding = repository.binding
   const toolsReady =
     !!selected?.ready && selected.connection.protocol === 'chat' && selected.model.capabilities.tools
-  const previous = turns.findLast((e) => e.run.agent?.spec.mode === 'coding')?.run.agent?.spec
-  const intent =
-    choice ??
-    (previous?.mode === 'coding' && previous.bindingId === binding?.bindingId ? previous.intent : 'auto')
-  const coding = !!binding?.authorized && intent !== 'chat' && (toolsReady || intent !== 'auto')
+  const permission = preferences.permission ?? (project ? 'project' : 'read')
   const input = inputs.read(active)
   const review = useReview({
     turns,
     binding,
+    readOnly: permission === 'read',
     persistent,
     refresh: () => {
       void runtime.refreshConversation()
       void runtime.refreshWorkspace()
     },
     onContinue: (target, reference) => {
-      setIntent(target.intent)
       setResume({ runId: target.fromRunId, enabled: true })
       if (reference)
         inputs.change(active, [input.text, `${reference} `].filter(Boolean).join('\n').slice(0, 4000))
@@ -83,14 +75,12 @@ export function App({ settings }: { settings: SettingsController }) {
   })
   const checkpoint = review.checkpoint
   const followUp =
-    coding &&
+    toolsReady &&
     checkpoint &&
-    checkpoint.intent === intent &&
     (resume?.runId === checkpoint.fromRunId
       ? resume.enabled
       : review.suggest &&
         preferences.contextEnabled &&
-        !single &&
         (chat?.contextStartRunId
           ? chat.contextStartRunId !== checkpoint.fromRunId
           : chat?.contextStartTaskId !== checkpoint.taskId))
@@ -106,13 +96,21 @@ export function App({ settings }: { settings: SettingsController }) {
   }
   function openChat(id?: string) {
     setDraftProject(undefined)
-    setIntent(undefined)
     setResume(undefined)
-    setAcceptance('')
     closeSearch()
     setSection(undefined)
     runtime.select(id)
     navigate({ page: 'chat' })
+  }
+
+  async function createProject(select: (id: string) => void) {
+    const id = await runtime.createProject()
+    if (id) select(id)
+  }
+  function selectProject(id?: string) {
+    if (chat) void runtime.updateChat(active, { projectId: id ?? null })
+    else setDraftProject(id)
+    setResume(undefined)
   }
 
   function openProject(projectId: string) {
@@ -216,7 +214,7 @@ export function App({ settings }: { settings: SettingsController }) {
             projectId={project?.id}
             selectedChat={page === 'chat' ? active : undefined}
             selectedProject={route.page === 'project' ? route.projectId : undefined}
-            onSave={runtime.saveProject}
+            onCreate={() => void createProject(openProject)}
             onNewChat={newProjectChat}
             onOpenProject={openProject}
           />
@@ -267,7 +265,7 @@ export function App({ settings }: { settings: SettingsController }) {
                                   source: 'shortcut',
                                   input,
                                   sessionId: active,
-                                  options: session.options(single),
+                                  options: session.options(),
                                 })
                             : undefined
                         }
@@ -284,10 +282,6 @@ export function App({ settings }: { settings: SettingsController }) {
                         toolsReady={toolsReady}
                         modelPicker={modelPicker}
                         modelReady={available}
-                        coding={coding}
-                        automatic={intent === 'auto'}
-                        acceptance={acceptance}
-                        onAcceptance={setAcceptance}
                         followUp={
                           followUp && (
                             <div className={styles.followUp}>
@@ -306,100 +300,38 @@ export function App({ settings }: { settings: SettingsController }) {
                           )
                         }
                         contextBar={
-                          <ChatContext
-                            existing={!!chat}
-                            key={active}
-                            {...{ project, projects, binding }}
-                            save={runtime.saveProject}
-                            refresh={runtime.refreshWorkspace}
-                            onBound={repository.refresh}
-                            disabled={pending || !ready}
-                            onSelect={(id) => {
-                              if (chat) void runtime.updateChat(active, { projectId: id ?? null })
-                              else setDraftProject(id)
-                              setIntent(undefined)
-                              setResume(undefined)
-                              setAcceptance('')
-                            }}
-                          />
+                          empty && (
+                            <ChatContext
+                              {...{ project, projects, binding }}
+                              onBound={repository.refresh}
+                              disabled={pending || !ready}
+                              onCreate={() => void createProject(selectProject)}
+                              onSelect={selectProject}
+                            />
+                          )
                         }
                         permission={
-                          binding?.authorized ? (
-                            <Permission
-                              intent={intent === 'auto' && !toolsReady ? 'chat' : intent}
-                              disabled={pending}
-                              onChange={(value) => {
-                                setIntent(value)
-                                setResume(undefined)
-                              }}
-                              available={toolsReady}
-                            />
-                          ) : undefined
+                          <Permission
+                            value={permission}
+                            disabled={!runtime.canSend || session.saving}
+                            onChange={(permission) => void session.update({ permission })}
+                          />
                         }
                         modelUnavailable={unavailable}
-                        context={{
-                          enabled: preferences.contextEnabled,
-                          single,
-                          last:
-                            lastContext?.afterTaskId === chat?.contextStartTaskId &&
-                            lastContext?.afterRunId === chat?.contextStartRunId
-                              ? lastContext
-                              : undefined,
-                          onSingle: (value) => inputs.onlyOnce(active, value),
-                          onEnabled: (value) => {
-                            inputs.onlyOnce(active, false)
-                            void session.update({ contextEnabled: value })
-                          },
-                          onReset: () => {
-                            setResume(undefined)
-                            return runtime.resetContext(active)
-                          },
-                        }}
                         {...{ commands, empty, enterToSend }}
-                        canSend={
-                          canSend &&
-                          (!coding ||
-                            (toolsReady && !review.loading) ||
-                            input.text.trimStart().startsWith('/'))
-                        }
+                        canSend={canSend && (!review.loading || input.text.trimStart().startsWith('/'))}
                         input={input.text}
                         isSubmitting={sending?.sessionId === active && sending.source !== 'retry'}
                         onChange={(text) => inputs.change(active, text)}
                         onSubmit={(command) => {
-                          const options = session.options(single && !command.input.startsWith('/'))
-                          if (
-                            coding &&
-                            binding &&
-                            selected &&
-                            !command.agent &&
-                            !command.input.startsWith('/')
-                          ) {
-                            const prepared = inputs.prepare(active, command)
-                            if (followUp) {
-                              const { taskId, fromRunId, changeId } = followUp
-                              void runtime.submit({
-                                ...prepared,
-                                options,
-                                followUp: { taskId, fromRunId, changeId, modelId: selected.model.id },
-                              })
-                            } else {
-                              void runtime
-                                .submit({
-                                  ...prepared,
-                                  options: {
-                                    ...options,
-                                    mode: 'coding',
-                                    intent,
-                                    acceptance,
-                                    bindingId: binding.bindingId,
-                                    generation: binding.generation,
-                                    modelId: selected.model.id,
-                                  },
-                                })
-                                .then((ok) => {
-                                  if (ok) setAcceptance((old) => (old === acceptance ? '' : old))
-                                })
-                            }
+                          const options = session.options()
+                          if (followUp && selected && !command.agent && !command.input.startsWith('/')) {
+                            const { taskId, fromRunId, changeId } = followUp
+                            void runtime.submit({
+                              ...inputs.prepare(active, command),
+                              options,
+                              followUp: { taskId, fromRunId, changeId, modelId: selected.model.id },
+                            })
                             return
                           }
                           const initialProjectId = !chat ? project?.id : undefined

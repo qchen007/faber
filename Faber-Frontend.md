@@ -2,7 +2,7 @@
 
 ## 当前实现
 
-编程任务沿用聊天路由、会话输入框与消息列表。[目录与权限](./app/desktop/src/renderer/shell/ChatContext.tsx)支持在已有会话中关联项目。[审查卡片](./app/desktop/src/renderer/features/chat/coding/Review.tsx)按任务选择候选版本，向当前会话的[工作面板](./app/desktop/src/renderer/shared/panel/WorkArea.tsx)提供差异、检查、证据与写入标签。任务继续和新提交使用同一套超时核对与输入保护机制。
+所有任务共用会话输入框与消息列表。[目录与权限](./app/desktop/src/renderer/shell/ChatContext.tsx)在首条消息前显示项目与目录，开始对话后只保留会话权限选择。[审查卡片](./app/desktop/src/renderer/features/chat/coding/Review.tsx)按任务选择候选版本，向当前会话的[工作面板](./app/desktop/src/renderer/shared/panel/WorkArea.tsx)提供差异、检查、证据与写入标签。任务继续和新提交使用同一套超时核对与输入保护机制。
 
 五个功能入口保持不变。窗口级状态由 [App](./app/desktop/src/renderer/App.tsx) 组合，功能模块接收所需数据和回调，运行进程继续负责历史持久化、调度和命令校验。应用偏好经独立的[设置协议](./packages/protocol/src/settings/index.ts)交给主进程保存，与运行消息和历史数据库分离。
 
@@ -13,8 +13,8 @@
 | 3　收窄依赖 | [运行时](./app/desktop/src/renderer/state/use-runtime.ts)组合工作区、会话和提交。导航归[外壳](./app/desktop/src/renderer/shell/)，会话行、计划卡片和表单各自接收操作。草稿支持保留编辑并比较最新版本 | [迟到响应](./tests/unit/renderer/latest.test.ts)、[同键核对](./tests/e2e/sessions/reconcile.test.ts)、[修订冲突](./tests/e2e/creators/conflict.test.ts)、[导入边界](./tests/contract/architecture/renderer.test.ts) |
 | 4　统一样式 | [主题](./app/desktop/src/renderer/theme.ts)提供 Ant Design 和 CSS 共享颜色。[基础样式](./app/desktop/src/renderer/style.css)只保留公用规则，页面和组件使用 CSS Modules | [实际文字对比度、紧凑布局、折叠导航与阅读位置](./tests/e2e/layout.test.ts) |
 | 5　通用与外观 | [应用偏好](./app/desktop/src/renderer/state/use-settings.ts)跨页面生效。[外观](./app/desktop/src/renderer/theme/AppearanceProvider.tsx)同步 Ant Design 和根元素变量，主进程负责窗口缩放和背景图片 | [主题、字体、缩放、导入与重启](./tests/e2e/appearance.test.ts)、[存储与异常恢复](./tests/integration/settings/store.test.ts) |
-| 6　模型与聊天 | [模型页](./app/desktop/src/renderer/features/settings/models/)管理连接和参数。[临时进度](./app/desktop/src/renderer/state/use-progress.ts)按运行标识恢复，最终回复沿用原有的运行事件与会话读取 | [模型选择、授权、切换会话和取消](./tests/e2e/models.test.ts) |
-| 7　会话上下文 | [会话偏好](./app/desktop/src/renderer/state/use-chat-preferences.ts)解析当前模型，顶部切换只影响后续新请求。[上下文菜单](./app/desktop/src/renderer/features/chat/composer/ContextMenu.tsx)提供单次跳过、关闭、重置与最近预算信息 | [跨会话与重启](./tests/e2e/models.test.ts)、[重试和历史隔离](./tests/integration/runtime/context.test.ts) |
+| 6　模型与聊天 | [模型页](./app/desktop/src/renderer/features/settings/models/)管理连接和参数。[临时进度](./app/desktop/src/renderer/state/use-progress.ts)按运行标识恢复，最终回复沿用原有的运行事件与会话读取 | [模型选择、历史、切换会话和取消](./tests/e2e/models.test.ts) |
+| 7　会话上下文 | [会话偏好](./app/desktop/src/renderer/state/use-chat-preferences.ts)解析当前模型与权限，切换只影响后续请求。系统按模型预算自动选择历史。 | [跨会话与重启](./tests/e2e/models.test.ts)、[重试和历史隔离](./tests/integration/runtime/context.test.ts) |
 | 8　消息展示 | [Markdown](./app/desktop/src/renderer/shared/markdown/Markdown.tsx)只展示模型流和成功回复。流式解析按 100 ms 合并，完成时立即显示原文渲染结果，超过 10 万字符时跳过高亮。外部链接由 Main 校验并确认 | [代码复制、表格和安全边界](./tests/e2e/models.test.ts)、[阅读位置](./tests/e2e/layout.test.ts) |
 
 ### 日常开发

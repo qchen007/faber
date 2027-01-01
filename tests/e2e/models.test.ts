@@ -6,10 +6,15 @@ import { expect, test } from 'vitest'
 import { withDesktop } from './desktop'
 
 const token = 'faber-test-key-1234567'
-async function approve(app: ElectronApplication, response: number) {
-  await app.evaluate(({ dialog }, choice) => {
-    dialog.showMessageBox = async () => ({ response: choice, checkboxChecked: false })
-  }, response)
+async function rejectUnexpectedDialogs(app: ElectronApplication) {
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false })
+  })
+}
+
+async function openModelSettings(page: Page) {
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  await page.getByRole('tab', { name: '模型' }).click()
 }
 
 async function configure(page: Page, url: string) {
@@ -40,7 +45,7 @@ async function configure(page: Page, url: string) {
   await page.getByRole('button', { name: 'local-tiny', exact: true }).waitFor()
 }
 
-test('从配置到授权、增量显示、取消与重启，密钥不进入配置和历史', async () => {
+test('从配置到直接生成、增量显示、取消与重启，密钥不进入配置和历史', async () => {
   const requests: unknown[] = []
   let release: (() => void) | undefined
   let append: ((content: string) => void) | undefined
@@ -91,7 +96,7 @@ test('从配置到授权、增量显示、取消与重启，密钥不进入配�
           await editor.fill(text)
           await editor.press('Enter')
         }
-        await approve(app, 0)
+        await rejectUnexpectedDialogs(app)
         await submit('/help')
         await page
           .getByRole('log')
@@ -101,10 +106,7 @@ test('从配置到授权、增量显示、取消与重启，密钥不进入配�
         await submit('/unknown')
         await page.getByText(/没有找到这条命令/).waitFor()
         await submit('只有本次输入')
-        await page.getByText(/已拒绝发送/).waitFor()
-        expect(requests).toHaveLength(0)
-        await approve(app, 2)
-        await page.getByRole('article').last().getByRole('button', { name: /重试/ }).click()
+        expect(await page.getByTitle('打开模型设置').count()).toBe(0)
         await page.getByText('正在生成', { exact: true }).waitFor()
         await page.getByRole('button', { name: '新聊天', exact: true }).click()
         expect(await page.getByRole('log').count()).toBe(0)
@@ -124,15 +126,6 @@ test('从配置到授权、增量显示、取消与重启，密钥不进入配�
             messages: [{ role: 'user', content: '只有本次输入' }],
           },
         ])
-        await approve(app, 0)
-        await submit('拒绝历史授权')
-        await page
-          .getByRole('article')
-          .last()
-          .getByText(/已拒绝发送/)
-          .waitFor()
-        expect(requests).toHaveLength(1)
-        await approve(app, 2)
         await submit('取消测试')
         await page.getByText('正在生成', { exact: true }).waitFor()
         append?.('\n\n~~~js\nconst v = 1')
@@ -161,9 +154,8 @@ test('从配置到授权、增量显示、取消与重启，密钥不进入配�
       async (page, app) => {
         await page.getByRole('button', { name: 'local-tiny', exact: true }).waitFor()
         await page.getByText('正在生成完毕', { exact: true }).waitFor()
-        await page.getByTitle('打开模型设置').click()
-        await page.getByRole('button', { name: '撤销聊天授权' }).click()
-        await page.getByRole('button', { name: '撤销聊天授权' }).waitFor({ state: 'hidden' })
+        await openModelSettings(page)
+        expect(await page.getByRole('button', { name: '撤销聊天授权' }).count()).toBe(0)
         await page.getByRole('button', { name: '测试连接' }).click()
         await page.getByText(/模型列表接口可用/).waitFor()
         await page.getByRole('button', { name: '删除连接' }).click()
@@ -212,7 +204,7 @@ test('手动添加推理模型，窄窗口可编辑参数并切回本地模式',
   })
 })
 
-test('会话选模、Markdown 安全渲染、单次跳过和重置，重启后仍按原模型续聊', async () => {
+test('会话选模、Markdown 安全渲染、自动带入历史，重启后仍按原模型续聊', async () => {
   const markdown = [
     '## 分析结果',
     '',
@@ -257,7 +249,7 @@ test('会话选模、Markdown 安全渲染、单次跳过和重置，重启后�
     await withDesktop(
       async (page, app) => {
         await configure(page, `http://127.0.0.1:${address.port}/v1`)
-        await page.getByTitle('打开模型设置').click()
+        await openModelSettings(page)
         const enable = page.getByRole('switch', { name: '启用模型 local-rich' })
         await enable.click()
         await expect.poll(() => enable.getAttribute('aria-checked')).toBe('true')
@@ -266,7 +258,7 @@ test('会话选模、Markdown 安全渲染、单次跳过和重置，重启后�
         await model.click()
         await page.getByRole('menuitem', { name: 'local-rich' }).click()
         await expect.poll(() => model.textContent()).toBe('local-rich')
-        await approve(app, 2)
+        await rejectUnexpectedDialogs(app)
         await submit(page, '会话偏好')
         const article = page.getByRole('article').first()
         expect(await article.getByRole('cell', { name: '示例' }).count()).toBe(1)
@@ -288,32 +280,22 @@ test('会话选模、Markdown 安全渲染、单次跳过和重置，重启后�
         await expect.poll(() => model.textContent()).toBe('local-tiny')
         await page.getByRole('complementary').getByRole('button', { name: '会话偏好', exact: true }).click()
         await expect.poll(() => model.textContent()).toBe('local-rich')
-        const context = page.getByRole('button', { name: '上下文设置' })
-        await context.click()
-        await page.getByRole('menuitem', { name: '仅下一条不带历史' }).click()
-        await submit(page, '独立消息')
-        expect(requests[1]?.messages).toEqual([{ role: 'user', content: '独立消息' }])
+        expect(await page.getByRole('button', { name: '上下文设置' }).count()).toBe(0)
         await submit(page, '使用历史')
+        expect(requests[1]?.messages.map((m) => m.content)).toEqual(['会话偏好', markdown, '使用历史'])
+      },
+      async (page, app) => {
+        await page.getByRole('article').last().getByRole('heading', { name: '分析结果' }).waitFor()
+        expect(await page.getByTitle('切换会话模型').textContent()).toBe('local-rich')
+        await rejectUnexpectedDialogs(app)
+        await submit(page, '再次追问')
         expect(requests[2]?.messages.map((m) => m.content)).toEqual([
           '会话偏好',
           markdown,
-          '独立消息',
-          markdown,
           '使用历史',
+          markdown,
+          '再次追问',
         ])
-        await context.click()
-        await page.getByRole('menuitem', { name: '从这里重新开始' }).click()
-        await page.getByRole('dialog').getByRole('button', { name: '重置' }).click()
-        await page.getByText(/上下文已重置/).waitFor()
-        await submit(page, '新起点')
-        expect(requests[3]?.messages).toEqual([{ role: 'user', content: '新起点' }])
-      },
-      async (page, app) => {
-        await page.getByText(/上下文已重置/).waitFor()
-        expect(await page.getByTitle('切换会话模型').textContent()).toBe('local-rich')
-        await approve(app, 1)
-        await submit(page, '再次追问')
-        expect(requests[4]?.messages.map((m) => m.content)).toEqual(['新起点', markdown, '再次追问'])
       },
     )
   } finally {

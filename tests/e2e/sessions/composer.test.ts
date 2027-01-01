@@ -22,7 +22,7 @@ test('紧凑窗口下部分和完整命令均只执行一次，选择后收起�
   })
 })
 
-test('命令选择器和独立快捷操作保留未发送输入，切换会话后仍可继续编辑', async () => {
+test('快捷操作保留未发送输入，切换会话后仍可继续编辑', async () => {
   await withDesktop(async (page) => {
     const editor = page.getByRole('textbox', { name: '聊天输入框' })
     await editor.fill('我的工作')
@@ -34,10 +34,7 @@ test('命令选择器和独立快捷操作保留未发送输入，切换会话�
     const draft = '我的工作\nnote'
     expect(await editor.inputValue()).toBe(draft)
     expect(await page.getByRole('button', { name: '创建技能' }).count()).toBe(0)
-    await page.getByRole('button', { name: '本地命令' }).click()
-    await page.getByRole('button', { name: /\/plugin create/ }).waitFor()
-    expect(await editor.inputValue()).toBe(draft)
-    await editor.press('Escape')
+    expect(await page.getByRole('button', { name: '本地命令', exact: true }).count()).toBe(0)
     await page.getByRole('button', { name: '查看命令' }).click()
     await page
       .getByRole('article')

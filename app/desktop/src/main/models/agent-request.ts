@@ -41,7 +41,7 @@ export class AgentRequests {
       const key = await this.store.key(this.store.resolve(item.ref).connection)
       ctrl.signal.throwIfAborted()
       this.store.resolve(item.ref)
-      if (Date.now() >= Math.min(item.expiresAt, permit.expiresAt)) throw new Error('批准已过期。')
+      if (Date.now() >= Math.min(item.expiresAt, permit.expiresAt)) throw new Error('模型请求已过期。')
       return await sendAgent(item, ctrl.signal, key)
     } finally {
       this.active.delete(runId)

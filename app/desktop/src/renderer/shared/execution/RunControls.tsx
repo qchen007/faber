@@ -16,6 +16,7 @@ export function RunControls({ entry: { task, run }, canRetry, onRetry, onCancel 
   if (
     run.agent?.spec.mode === 'agent' &&
     !run.agent.spec.patch &&
+    run.agent.permission !== 'full' &&
     !isActive(run.status) &&
     run.status !== 'completed' &&
     run.agent.outcome !== 'unknown'

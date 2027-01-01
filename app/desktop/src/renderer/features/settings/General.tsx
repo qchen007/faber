@@ -43,7 +43,7 @@ export function General({ persistent, enterToSend, onChange, retain, onRetain }:
           <div className={styles.row}>
             <DatabaseOutlined aria-hidden />
             <div>
-              <strong>聊天、草稿与编程任务</strong>
+              <strong>会话与草稿</strong>
               <span className={styles.status}>{persistent ? '本机持久化' : '临时会话'}</span>
               <small>
                 {persistent
@@ -64,7 +64,7 @@ export function General({ persistent, enterToSend, onChange, retain, onRetain }:
             <div>
               <strong>在本机保留工作记录</strong>
               <small>
-                下次启动生效，适用于全部项目。编程任务写回需要持久回执。当前临时记录不会转存，环境变量优先。
+                下次启动生效，适用于全部项目。将变更写回项目需要保留写入记录。当前临时记录不会转存，环境变量优先。
               </small>
             </div>
             <Switch

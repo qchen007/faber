@@ -29,7 +29,12 @@ export function createDesktopHost(
   executor.agent = agent
   // Main obtains an explicit human acknowledgement. It is not a success receipt.
   if (agent) executor.reconcile = (call) => ({ ...call, state: 'reviewed', evidence: 'manual-review' })
-  executor.currentModel = currentModel
+  executor.currentModel = currentModel && ((choice) => {
+    const route = currentModel(choice)
+    if (route?.tools && (process.env.FABER_WORKBENCH === '0' || process.env.FABER_AGENT === '0'))
+      return { ...route, tools: false }
+    return route
+  })
   executor.planContext = (input, candidates, route) =>
     buildContext(input, candidates, {
       ...route,

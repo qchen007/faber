@@ -123,7 +123,9 @@ export class SqliteRunStore implements RunStore {
       LEFT JOIN workspace_bindings b ON b.bindingId=w.bindingId AND b.active=1 AND b.projectId=c.projectId
       WHERE t.sessionId=? AND (t.rowid>? OR (w.purpose='continue' AND r.rowid>?))
         AND substr(t.input,1,1)<>'/' AND r.status='completed' AND length(r.text)>0
-        AND ((a.runId IS NULL AND r.rowid=(
+        AND (((a.runId IS NULL OR (json_extract(a.snapshot,'$.spec.deliverable')='answer'
+          AND NOT EXISTS (SELECT 1 FROM action_calls ac WHERE ac.runId=r.runId AND ac.operation IN ('write','check'))))
+          AND r.rowid=(
           SELECT x.rowid FROM runs x JOIN run_models m ON m.runId=x.runId
           WHERE x.taskId=t.taskId AND x.status='completed' AND length(x.text)>0 ORDER BY x.rowid DESC LIMIT 1
         )) OR (b.bindingId IS NOT NULL AND w.purpose IN ('work','continue')))

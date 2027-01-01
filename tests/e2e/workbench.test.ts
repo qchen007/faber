@@ -99,23 +99,40 @@ test('同一会话完成问答、隔离复现与修订、追问、重新授权�
         await page.reload()
         await app.evaluate(({ dialog }, root) => {
           dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [root] })
-          dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false })
+          dialog.showMessageBox = async (...args: unknown[]) => {
+            const { message } = args.at(-1) as { message: string }
+            return { response: /独立副本运行检查|写回|撤销/.test(message) ? 1 : 0, checkboxChecked: false }
+          }
         }, root)
         const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
         const editor = page.getByRole('textbox', { name: '聊天输入框' })
         expect(await page.getByRole('button', { name: '编程工作台' }).count()).toBe(0)
+        await click('选择会话项目')
+        await page.getByText('新建项目…', { exact: true }).click()
+        await page.getByRole('button', { name: '项目目录选项' }).waitFor()
         await editor.fill('/version')
         await editor.press('Enter')
         await page
           .getByRole('article')
           .getByText(/Faber v/)
           .waitFor()
-        await click('更改会话项目')
-        await page.getByText('打开文件夹为新项目…', { exact: true }).click()
+        for (const name of [
+          '更改会话项目',
+          '项目目录选项',
+          '本地命令',
+          '验收',
+          '上下文设置',
+          '打开模型设置',
+        ]) {
+          expect(await page.getByRole('button', { name, exact: true }).count()).toBe(0)
+        }
+        await page.getByRole('button', { name: '添加文件' }).waitFor()
         await page.getByRole('button', { name: '选择执行权限' }).waitFor()
         await editor.fill('修复问题前应该先做什么？')
         await click('发送')
         await page.getByText('先确认预期结果。').waitFor()
+        if (process.env.FABER_CAPTURE_UI)
+          await page.locator('main footer').screenshot({ path: 'out/session-footer.png' })
         await editor.fill('修复计算错误，先给我看差异')
         await click('发送')
         await page
@@ -137,7 +154,10 @@ test('同一会话完成问答、隔离复现与修订、追问、重新授权�
         await click('查看变更')
         await page.getByRole('tab', { name: '变更 2' }).waitFor()
         await page.getByText(/修改 · sum.ts/).waitFor()
-        if (process.env.FABER_CAPTURE_UI) await page.screenshot({ path: 'out/chat-coding.png' })
+        const modelPicker = page.getByTitle('切换会话模型')
+        expect(await modelPicker.evaluate((button) => button.scrollWidth <= button.clientWidth)).toBe(true)
+        if (process.env.FABER_CAPTURE_UI)
+          await page.locator('main footer').screenshot({ path: 'out/project-footer.png' })
         await page.getByTitle('引用此行到会话').first().click()
         expect(await editor.inputValue()).toContain('CHANGE.md:1')
         await click('关闭面板')
@@ -149,7 +169,7 @@ test('同一会话完成问答、隔离复现与修订、追问、重新授权�
         expect(requests[7]).toContain('CHANGE.md')
         await click('另起任务')
         await click('选择执行权限')
-        await page.getByText('分析 · 只读', { exact: true }).click()
+        await page.getByText('仅可查看', { exact: true }).click()
         await editor.fill('解释磁盘上的实现')
         await click('发送')
         await page.getByText('已核对说明。').nth(1).waitFor()
@@ -171,11 +191,26 @@ test('同一会话完成问答、隔离复现与修订、追问、重新授权�
         const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
         await app.evaluate(({ dialog }, root) => {
           dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [root] })
-          dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false })
+          dialog.showMessageBox = async (...args: unknown[]) => {
+            const { message } = args.at(-1) as { message: string }
+            return { response: /独立副本运行检查|写回|撤销/.test(message) ? 1 : 0, checkboxChecked: false }
+          }
         }, root)
         await page.getByText('已核对说明。').nth(1).waitFor()
         await page.getByRole('textbox', { name: '聊天输入框' }).waitFor()
+        const permission = page.getByRole('button', { name: '选择执行权限' })
+        await expect.poll(() => permission.textContent()).toContain('仅可查看')
+        await permission.click()
+        await page.getByRole('menuitem', { name: '项目内修改' }).click()
+        await expect.poll(() => permission.textContent()).toContain('项目内修改')
+        await page.getByRole('button', { name: /在 faber-work-.* 中新建会话/ }).click()
         await click('重新授权目录')
+        await page.getByRole('button', { name: '项目目录选项' }).waitFor()
+        await page
+          .getByRole('complementary')
+          .getByRole('button', { name: '/version', exact: true })
+          .first()
+          .click()
         await click('查看任务详情')
         await click('接受此版本')
         await click('核对并应用')

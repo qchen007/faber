@@ -37,9 +37,8 @@ export function useChatPreferences(
     }
   }
 
-  function options(single?: boolean): Extract<StartOptions, { mode?: 'chat' }> | undefined {
-    if (!initial && !single) return
-    return { ...(initial && { initialPreferences: initial }), ...(single && { single: true }) }
+  function options(): Extract<StartOptions, { mode?: 'chat' }> | undefined {
+    if (initial) return { initialPreferences: initial }
   }
   return { preferences, saving, selected, unavailable, update, options }
 }

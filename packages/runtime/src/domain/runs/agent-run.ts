@@ -35,7 +35,9 @@ export const agentProgress = z.strictObject({
   approvalId: z.uuid().optional(),
   outcome: z.enum(['complete', 'partial', 'unknown', 'reviewed']).optional(),
 })
+export const permission = z.enum(['read', 'project', 'full'])
 export const agentRun = agentProgress.extend({
+  permission: permission.optional(),
   spec: z.discriminatedUnion('mode', [agentOptions, codingSpec, exportRef.extend({ mode: z.literal('export') })]),
   deadlineAt: z.int(),
 })

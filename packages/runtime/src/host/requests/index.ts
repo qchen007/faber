@@ -86,6 +86,7 @@ export function sameSubmission(
     original?.single === command.options?.single &&
     original?.initialProjectId === command.options?.initialProjectId &&
     original?.initialPreferences?.model === command.options?.initialPreferences?.model &&
-    original?.initialPreferences?.contextEnabled === command.options?.initialPreferences?.contextEnabled
+    original?.initialPreferences?.contextEnabled === command.options?.initialPreferences?.contextEnabled &&
+    original?.initialPreferences?.permission === command.options?.initialPreferences?.permission
   )
 }

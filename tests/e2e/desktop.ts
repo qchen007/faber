@@ -1,8 +1,16 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { type ElectronApplication, _electron as electron, type Page } from 'playwright-core'
 
 type Scenario = (page: Page, app: ElectronApplication) => Promise<void>
+
+export async function selectFolder(app: ElectronApplication, name?: string) {
+  const root = name ? resolve(await app.evaluate(({ app }) => app.getPath('userData')), name) : undefined
+  if (root) await mkdir(root, { recursive: true })
+  await app.evaluate(({ dialog }, root) => {
+    dialog.showOpenDialog = async () => ({ canceled: !root, filePaths: root ? [root] : [] })
+  }, root)
+}
 
 // Run successive launches with a shared, disposable profile for restart tests.
 export async function withDesktop(test: Scenario, restart?: Scenario, persistent = !!restart) {
@@ -20,7 +28,11 @@ export async function withDesktop(test: Scenario, restart?: Scenario, persistent
         page.setDefaultTimeout(6000)
         page.on('pageerror', (error) => console.error(error.message))
         await page.getByRole('button', { name: '新聊天', exact: true }).waitFor()
-        await page.getByTitle('打开模型设置').filter({ hasNotText: '正在连接' }).waitFor()
+        await page
+          .getByTitle('打开模型设置')
+          .filter({ hasNotText: '正在连接' })
+          .or(page.getByTitle('切换会话模型'))
+          .waitFor()
         await scenario(page, app)
       } finally {
         await app.close()

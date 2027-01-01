@@ -40,7 +40,7 @@ export class RuntimeHost {
           return workRequest(this.store, this.manager, command)
         } catch (error) {
           return { kind: 'error', code: 'CONFLICT',
-            message: error instanceof UserError ? error.message : '编程任务不可用，请刷新后核对。' }
+            message: error instanceof UserError ? error.message : '项目操作不可用，请刷新后核对。' }
         }
       case 'exportRevision':
       case 'pause':
@@ -144,7 +144,7 @@ export class RuntimeHost {
       const spec=latest.run.agent?.spec
       if (spec?.mode === 'coding') return { kind: 'error', code: 'CONFLICT', message: '请在原会话中从检查点继续任务。' }
       if (spec?.mode==='agent') {
-        if (spec.patch || latest.run.agent?.outcome==='unknown') {
+        if (spec.patch || latest.run.agent?.permission === 'full' || latest.run.agent?.outcome==='unknown') {
           return {kind:'error',code:'CONFLICT',message:'请先核对写入情况，修改文件需要重新提交任务。'}
         }
         if (!command.selectionIds || command.selectionIds.length!==spec.selectionIds.length)
@@ -156,8 +156,24 @@ export class RuntimeHost {
       task = { taskId: crypto.randomUUID(), sessionId: command.sessionId, input: command.input, createdAt: Date.now() }
     }
     try {
-      if (command.type === 'start' && command.options?.mode === 'coding') {
-        return startWork(this.store, this.manager, task, command.requestId, command.options)
+      if (command.type === 'start') {
+        const { options, requestId } = command
+        if (options?.mode === 'coding')
+          return startWork(this.store, this.manager, task, requestId, options, options)
+        // The session supplies the directory and model. Local commands and attachments have their own tools.
+        if (options?.mode !== 'agent' && !task.input.trimStart().startsWith('/')) {
+          const chat = this.store.chatState(task.sessionId)
+          const projectId = chat ? chat.projectId : options?.initialProjectId
+          const binding = projectId && this.store.work?.binding(projectId)
+          if (binding && binding.authorized && this.executor.agent) {
+            const preferences = chat?.preferences ?? options?.initialPreferences
+            const route = this.executor.currentModel?.(preferences?.model ?? 'default')
+            if (route?.tools)
+              return startWork(this.store, this.manager, task, requestId, options, {
+                bindingId: binding.bindingId, generation: binding.generation, modelId: route.ref.id,
+              })
+          }
+        }
       }
       const entry = this.manager.enqueue(task, command.requestId, command.type, slot,
         command.type === 'start' ? command.options : retryOptions)

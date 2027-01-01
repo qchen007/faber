@@ -53,7 +53,7 @@ export class WorkRepository implements WorkStore {
     this.offers.set(ticket, { projectId, root, expires: Date.now() + 60000 })
   }
   private ensureIdle() {
-    if (this.active()) throw new UserError('请先停止编程任务。')
+    if (this.active()) throw new UserError('请先停止项目任务。')
   }
   active() {
     return !!this.db
@@ -133,7 +133,7 @@ export class WorkRepository implements WorkStore {
     return String(row.projectId)
   }
   root(spec: Pick<CodingOptions, 'bindingId' | 'generation'>) {
-    if (!this.key) throw new UserError('系统安全存储不可用，无法保存代码。请使用临时模式。')
+    if (!this.key) throw new UserError('系统安全存储不可用，无法保存项目记录。请使用临时模式。')
     const value = this.live.get(spec.bindingId)
     if (!value || this.binding(this.project(spec.bindingId))?.generation !== spec.generation) throw stale()
     return value

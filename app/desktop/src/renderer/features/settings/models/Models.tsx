@@ -46,7 +46,7 @@ function DefaultModel({ controller }: { controller: ModelController }) {
         <strong>默认对话模型</strong>
         <small>
           {selected?.ready
-            ? '跟随默认的聊天使用此模型，发送历史需单独授权。'
+            ? '会话默认使用此模型，按需发送历史消息和相关文件片段。'
             : '启用文本模型后可在这里选择。'}
         </small>
       </div>
@@ -279,7 +279,7 @@ export function Models({ controller }: { controller: ModelController }) {
                   if (!enabled && controller.selected?.connection.id === id)
                     modal.confirm({
                       title: '停用默认模型所在的连接？',
-                      content: '将切回本地命令模式并撤销此连接的授权。',
+                      content: '将切回本地命令模式。',
                       onOk: save,
                     })
                   else void save()
@@ -315,12 +315,6 @@ export function Models({ controller }: { controller: ModelController }) {
               <span>
                 <SafetyCertificateOutlined /> {keyLabels[c.credential]}
               </span>
-              {c.historyApproved && <span>已授权会话历史 · 退出失效</span>}
-              {(c.approved || c.historyApproved) && (
-                <Button size="small" type="link" onClick={() => execute({ type: 'revoke', ...actions })}>
-                  撤销聊天授权
-                </Button>
-              )}
             </div>
             <Button
               loading={busy}

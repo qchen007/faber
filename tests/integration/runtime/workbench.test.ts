@@ -31,6 +31,7 @@ function setup(persistent = true) {
   const sent: string[] = []
   const chats: Prompt[] = []
   let prepared = ''
+  let tools = true
   const bridge = new PrivateClient((request) => {
     let value: unknown
     switch (request.method) {
@@ -75,7 +76,7 @@ function setup(persistent = true) {
         },
       },
       () => ({
-        tools: true,
+        tools,
         ref: { id: modelId, connectionId, name: 'test', revision: 1 },
         contextWindow: 65536,
         outputTokens: 1024,
@@ -134,6 +135,9 @@ function setup(persistent = true) {
       state.store.close()
       state = init()
     },
+    setTools(enabled: boolean) {
+      tools = enabled
+    },
     deny(fn: typeof allow) {
       allow = (c) => !fn(c)
     },
@@ -148,8 +152,10 @@ test('普通聊天、编程、追问共享会话，仅带可见问答，尊重�
   const f = setup()
   const session = id()
   const opts = { ...(await f.bind()), intent: 'auto' as const }
+  f.setTools(false)
   const first = await f.client.start('先讨论方案', session, id(), { initialProjectId: f.projectId })
   await f.finish(first)
+  f.setTools(true)
   f.calls.push(['read', { path: 'main.ts' }], edit)
   const second = await f.client.start('按前面的方案修改', session, id(), opts)
   await f.finish(second)
@@ -174,6 +180,7 @@ test('普通聊天、编程、追问共享会话，仅带可见问答，尊重�
   expect(f.sent.at(-1)).not.toContain('private-snippet')
   expect(f.sent.at(-1)).toContain('请确认边界情况')
   expect(await f.client.search('边界情况')).toEqual([session])
+  f.setTools(false)
   const plain = await f.client.start('再解释一下', session)
   await f.finish(plain)
   expect(plain.run.context?.codingHistory).toBe(true)
@@ -187,6 +194,7 @@ test('普通聊天、编程、追问共享会话，仅带可见问答，尊重�
   expect((await f.client.workspace()).chats).toMatchObject([
     { id: session, title: '先讨论方案', projectId: f.projectId },
   ])
+  f.setTools(true)
   const noRead = vi.fn((c: Challenge) => c.title.includes('读取仓库'))
   f.deny(noRead)
   const single = await f.client.start('独立问题', session, id(), { ...opts, single: true })
@@ -217,6 +225,7 @@ test('普通聊天、编程、追问共享会话，仅带可见问答，尊重�
   })
   await f.finish(resumed)
   expect(resumed.run.context?.sourceRunIds).toEqual([])
+  f.setTools(false)
   await f.finish(await f.client.start('总结', session))
   expect(f.chats.at(-1)?.history).toEqual([{ user: '仅保留本轮追问', assistant: '完成' }])
 })
@@ -335,14 +344,69 @@ test('W2 只读任务通过搜索定位 Faber 存储与回归测试，修改与�
   expect(f.sent.at(-1)).toContain('TOOL_UNAVAILABLE')
   expect(readFileSync(join(f.path, 'main.ts'), 'utf8')).toContain('const value')
 })
-test('W2 拒绝携带片段的请求时不向模型发送被拒绝的原文', async () => {
+test('会话自动使用项目工具，仅可查看时不提供写入或检查，读文件和多轮模型调用不审批', async () => {
   const f = setup()
-  f.calls.push(['read', { path: 'main.ts' }])
-  f.deny((c) => c.title.includes('发送') && c.detail.includes('private-snippet'))
-  const entry = await f.client.start('判断变量含义', id(), id(), await f.bind())
-  expect((await f.finish(entry)).status).toBe('failed')
-  expect(f.sent).toHaveLength(1)
+  const session = id()
+  await f.bind()
+  const approvals = vi.fn(() => true)
+  f.deny(approvals)
+  f.calls.push(['read', { path: 'main.ts' }], edit)
+  const options = {
+    initialProjectId: f.projectId,
+    initialPreferences: { model: 'default', contextEnabled: true, permission: 'read' as const },
+  }
+  const request = id()
+  const entry = await f.client.start('判断变量含义', session, request, options)
+  expect((await f.client.start('判断变量含义', session, request, options)).run.runId).toBe(entry.run.runId)
+  expect((await f.finish(entry)).status).toBe('completed')
+  expect(f.sent).toHaveLength(3)
   expect(f.sent[0]).not.toContain('private-snippet')
+  expect(f.sent[1]).toContain('private-snippet')
+  for (const request of f.sent) expect(JSON.stringify(JSON.parse(request).tools)).not.toMatch(/proposeEdits|runCheck/)
+  expect(f.sent[2]).toContain('TOOL_UNAVAILABLE')
+  expect(approvals).not.toHaveBeenCalled()
+  expect((await f.client.readTask(entry.task.taskId)).detail.versions).toEqual([])
+  const follow = await f.client.start('普通问题', session)
+  expect((await f.finish(follow)).agent?.permission).toBe('read')
+  expect(approvals).not.toHaveBeenCalled()
+})
+
+test('关闭项目工具后，同一会话仍能正常提问', async () => {
+  const f = setup()
+  await f.bind()
+  vi.stubEnv('FABER_WORKBENCH', '0')
+  onTestFinished(() => { vi.unstubAllEnvs() })
+  const entry = await f.client.start('今天聊什么？', id(), id(), { initialProjectId: f.projectId })
+  expect((await f.finish(entry)).text).toBe('聊天回复')
+  expect(f.sent).toEqual([])
+})
+
+test('会话切换权限后写回遵循最新权限，完全权限可应用已接受的版本', async () => {
+  const f = setup()
+  const session = id()
+  await f.bind()
+  const approvals = vi.fn(() => true)
+  f.deny(approvals)
+  f.calls.push(['read', { path: 'main.ts' }], edit)
+  const entry = await f.client.start('修改变量', session, id(), { initialProjectId: f.projectId })
+  expect((await f.finish(entry)).agent?.permission).toBe('project')
+  const taskId = entry.task.taskId
+  const changeId = (await f.client.readTask(taskId)).detail.versions[0]!.changeId
+  const ref = { taskId, changeId, fromRunId: entry.run.runId }
+  await f.client.reviewChange({
+    ...ref, requestId: id(), type: 'reviewChange', reviewId: null, decision: 'accepted',
+  })
+  const configure = (permission: 'read' | 'full') => f.client.workspace({
+    type: 'configureChat', id: session, preferences: { model: 'default', contextEnabled: true, permission },
+  })
+  await configure('read')
+  const apply = { ...ref, requestId: id(), type: 'applyChangeSet' as const }
+  await expect(f.client.runWork(apply)).rejects.toThrow('仅可查看')
+  expect(readFileSync(join(f.path, 'main.ts'), 'utf8')).toContain('const value')
+  await configure('full')
+  expect((await f.finish(await f.client.runWork(apply))).status).toBe('completed')
+  expect(readFileSync(join(f.path, 'main.ts'), 'utf8')).toContain('const name')
+  expect(approvals).not.toHaveBeenCalled()
 })
 
 test('W3/W5 任务去重、存储加密、重启继续、审查旧版本拒绝、应用去重', async () => {

@@ -9,7 +9,6 @@ import { createDesktopHost } from '@desktop/runtime/bootstrap/execution'
 import { SqliteRunStore } from '@faber/adapters/storage'
 import { createModel, type ConnectionFields, type ModelCommand, type ModelDefinition } from '@faber/protocol'
 import { createClient } from '@faber/sdk'
-import type { Decision, OutboundTarget } from '@faber/actions'
 
 function setup(encrypted = true) {
   const dir = mkdtempSync(join(tmpdir(), 'faber-models-'))
@@ -58,50 +57,27 @@ function setup(encrypted = true) {
 }
 afterEach(() => vi.unstubAllGlobals())
 
-test('旧连接授权只覆盖单条消息，历史授权按会话、连接版本隔离，撤销和重启后失效', async () => {
-  const { store, configure, fields, save } = setup()
-  const definition = await configure()
-  await store.remember(store.selection()!)
+test('单条和历史消息直接发给当前模型，本地命令和无效历史不会外发', async () => {
+  const { store, configure } = setup()
+  await configure()
   const fetch = vi.fn(async () => Response.json({ choices: [{ message: { content: 'done' } }] }))
   vi.stubGlobal('fetch', fetch)
-  const decide = vi.fn<(target: OutboundTarget) => Promise<Decision>>().mockResolvedValue('deny')
-  const service = new ModelService(store, decide)
-  const id = crypto.randomUUID()
+  const service = new ModelService(store)
+  const sessionId = crypto.randomUUID()
   const turns = [{ user: '原问题', assistant: '原回答' }]
-  const send = (sessionId = id, history = turns, target = service) => target.handle({
-    kind: 'generate', runId: crypto.randomUUID(), sessionId, input: '继续', history, estimatedTokens: 30,
-    model: store.selection()!,
+  const send = (input: string, history = turns) => service.handle({
+    kind: 'generate', runId: crypto.randomUUID(), sessionId, input, history, model: store.selection()!,
   }, vi.fn())
-  await send(id, [])
-  expect(decide).not.toHaveBeenCalled()
-  await send()
-  expect(fetch).toHaveBeenCalledTimes(1)
-  expect(decide).toHaveBeenCalledWith(expect.objectContaining({ historyTurns: 1, estimatedTokens: 30, approved: false }))
-  decide.mockResolvedValueOnce('remember')
-  await send()
-  await send()
-  expect(fetch).toHaveBeenCalledTimes(3)
-  expect(await service.request({ type: 'list' })).toMatchObject({ catalog: { connections: [{ historyApproved: true }] } })
-  await service.handle({
-    kind: 'generate', runId: crypto.randomUUID(), sessionId: id, input: '继续', history: turns,
-    model: store.selection()!, codingHistory: true,
-  }, vi.fn())
-  expect(decide).toHaveBeenLastCalledWith(expect.objectContaining({codingHistory:true, approved:false}))
-  expect(fetch).toHaveBeenCalledTimes(3)
-  await send(crypto.randomUUID())
-  await send(id, turns, new ModelService(store, decide))
-  expect(fetch).toHaveBeenCalledTimes(3)
-  await save({ ...definition, parameters: { temperature: 0.7 } })
-  await send()
-  expect(fetch).toHaveBeenCalledTimes(3)
-  decide.mockResolvedValueOnce('remember')
-  await send()
-  await service.request({ type: 'revoke', id: fields.id, revision: store.selection()!.revision })
-  await send()
-  expect(fetch).toHaveBeenCalledTimes(4)
+  await send('第一条', [])
+  await send('继续')
+  expect(fetch).toHaveBeenCalledTimes(2)
+  await send(' /help')
+  await send('继续', [{ user: '/version', assistant: 'version' }])
+  await send('继续', [{ user: '原问题', assistant: ' ' }])
+  expect(fetch).toHaveBeenCalledTimes(2)
 })
 
-test('切换连接后必须重新授权，删除会话失效，临时许可不复用', async () => {
+test('切换模型后使用新连接，带历史消息也无需确认', async () => {
   const { store, configure, fields, apply } = setup()
   await configure()
   const other = { ...fields, id: crypto.randomUUID(), name: '第二个连接', baseUrl: 'https://other.example/v1' }
@@ -110,9 +86,7 @@ test('切换连接后必须重新授权，删除会话失效，临时许可不�
   await apply({ type: 'saveModel', id: other.id, model, revision: 1 })
   const fetch = vi.fn(async () => Response.json({ choices: [{ message: { content: 'done' } }] }))
   vi.stubGlobal('fetch', fetch)
-  const decide = vi.fn<() => Promise<Decision>>().mockResolvedValue('deny')
-    .mockResolvedValueOnce('remember').mockResolvedValueOnce('once')
-  const service = new ModelService(store, decide)
+  const service = new ModelService(store)
   const sessionId = crypto.randomUUID()
   const send = () => service.handle({
     kind: 'generate', runId: crypto.randomUUID(), sessionId, input: '继续', estimatedTokens: 32,
@@ -122,18 +96,17 @@ test('切换连接后必须重新授权，删除会话失效，临时许可不�
   await apply({ type: 'setDefault', modelId: model.id })
   await send()
   await send()
-  expect(fetch).toHaveBeenCalledTimes(2)
-  service.forget(sessionId)
+  expect(fetch).toHaveBeenCalledTimes(3)
+  expect(fetch.mock.calls[1]).toContain('https://other.example/v1/chat/completions')
   await apply({ type: 'setDefault', modelId: store.view().connections[0]!.models[0]!.id })
   await send()
-  expect(fetch).toHaveBeenCalledTimes(2)
+  expect(fetch).toHaveBeenCalledTimes(4)
+  expect(fetch.mock.calls[3]).toContain('https://local.example/v1/chat/completions')
 })
 
-test('已保存凭据不回显，禁止跨地址复用，变更目标清空模型与授权', async () => {
+test('已保存凭据不回显，禁止跨地址复用，变更目标清空模型', async () => {
   const { store, dir, fields, values, apply, configure } = setup()
   await configure()
-  await store.remember(store.selection()!)
-  expect(store.view().connections[0]?.approved).toBe(true)
   expect(readFileSync(join(dir, 'models.json'), 'utf8')).not.toContain('test-secret')
   expect(JSON.stringify(store.view())).not.toMatch(/test-secret|ref|sessionOnly/)
   const altered = { ...fields, baseUrl: 'https://other.example/v1' }
@@ -146,7 +119,7 @@ test('已保存凭据不回显，禁止跨地址复用，变更目标清空模�
   const next = await apply({ type: 'saveConnection', connection: altered, revision: 2, key: 'replacement' })
   expect([...values.values()]).toEqual(['replacement'])
   expect(next.defaultId).toBeNull()
-  expect(next.connections[0]).toMatchObject({ approved: false, models: [] })
+  expect(next.connections[0]).toMatchObject({ models: [] })
 })
 
 test('安全存储不可用时必须显式选择临时凭据，重启后连接不可用', async () => {
@@ -183,16 +156,18 @@ test('发现模型时保留手动配置，并发修改拒绝旧版本，默认�
   expect(() => store.resolve(selected)).toThrow(/配置已变化/)
 })
 
-test('批准等待期间取消或更换凭据，派发前重新检查，不发送输入', async () => {
+test('读取密钥期间取消或更换凭据，派发前重新检查，不发送输入', async () => {
   const { store, configure, fields, apply } = setup()
   await configure()
   const fetch = vi.fn()
   vi.stubGlobal('fetch', fetch)
-  let allow!: (decision: 'once') => void
-  const permit = new Promise<'once'>((resolve) => {
-    allow = resolve
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => { release = resolve })
+  vi.spyOn(store, 'key').mockImplementation(async () => {
+    await pending
+    return 'test-secret'
   })
-  const service = new ModelService(store, () => permit)
+  const service = new ModelService(store)
   const reply = vi.fn()
   const model = store.selection()!
   const first = crypto.randomUUID()
@@ -201,7 +176,7 @@ test('批准等待期间取消或更换凭据，派发前重新检查，不发�
   service.clear(first)
   const b = service.handle({ kind: 'generate', runId: crypto.randomUUID(), model, ...prompt }, reply)
   await apply({ type: 'saveConnection', connection: fields, revision: 2, key: 'updated' })
-  allow('once')
+  release()
   await Promise.all([a, b])
   expect(fetch).not.toHaveBeenCalled()
   expect(reply).toHaveBeenCalledOnce()
@@ -213,7 +188,7 @@ test('重复请求和终态写入故障只生成一次，重试仍绑定原始�
   const model = await configure()
   const fetch = vi.fn(async () => Response.json({ choices: [{ message: { content: 'done' } }] }))
   vi.stubGlobal('fetch', fetch)
-  const service = new ModelService(store, async () => 'once')
+  const service = new ModelService(store)
   const proxy: WorkerModels = new WorkerModels(
     (cmd) => void service.handle(cmd, (value) => proxy.receive(value)),
   )

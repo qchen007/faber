@@ -215,9 +215,7 @@ export function ProviderForm({
           />
         </div>
         <small>测试会向所填地址请求模型列表，不发送聊天内容。保存的凭据不会在此回显。</small>
-        {changed && (
-          <Alert showIcon type="warning" title="保存新地址或协议将移除原模型列表、默认绑定和聊天授权。" />
-        )}
+        {changed && <Alert showIcon type="warning" title="保存新地址或协议将移除原模型列表和默认绑定。" />}
         {error && <Alert showIcon type="error" title={error} />}
       </div>
     </Modal>

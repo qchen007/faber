@@ -21,7 +21,10 @@ export function scopeKey(s: Scope) {
   return JSON.stringify([s.subject, s.effect, s.target, s.purpose, s.capability, s.version, s.material])
 }
 
+export type SessionPermission = 'read' | 'project' | 'full'
+
 export class RunPolicy {
+  constructor(private permission?: SessionPermission) {}
   private grants = new Set<string>()
   private denied = new Set<string>()
   private denialKey(s: Scope) {
@@ -48,6 +51,13 @@ export class RunPolicy {
       this.denied.has(this.denialKey(s))
     )
       return 'deny'
+    // A session can only relax confirmation after the capability and target have been checked.
+    if (this.permission) {
+      if (s.effect === 'model' || s.effect === 'read') return 'allow'
+      if (this.permission === 'read') return 'deny'
+      if (this.permission === 'full') return 'allow'
+      if (s.effect === 'write' && s.capability !== 'apply-reviewed') return 'deny'
+    }
     if ((s.effect === 'read' && a.selectedRead) || this.grants.has(scopeKey(s))) return 'allow'
     return 'ask'
   }

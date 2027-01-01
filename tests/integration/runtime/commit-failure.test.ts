@@ -56,7 +56,7 @@ test.each(['proposed', 'awaitingApproval', 'authorized', 'dispatchCommitted', 's
             perform,
             scope: {
               subject: ctx.run.runId,
-              capability: 'export',
+              capability: 'apply-reviewed',
               version: '1',
               effect: 'write',
               target: 'A',
@@ -87,7 +87,10 @@ test.each(['proposed', 'awaitingApproval', 'authorized', 'dispatchCommitted', 's
         input: 'X',
         requestId: crypto.randomUUID(),
         sessionId: crypto.randomUUID(),
-        options: { mode: 'agent' as const, selectionIds: [], deliverable: 'answer' as const },
+        options: {
+          mode: 'agent' as const, selectionIds: [], deliverable: 'answer' as const,
+          initialPreferences: { model: 'default', contextEnabled: true, permission: 'project' as const },
+        },
       }
       host.request(request)
       await vi.waitFor(() =>

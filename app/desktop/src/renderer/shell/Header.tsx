@@ -1,4 +1,4 @@
-import { ArrowLeftOutlined, DownOutlined, MenuUnfoldOutlined, SettingOutlined } from '@ant-design/icons'
+import { ArrowLeftOutlined, DownOutlined, MenuUnfoldOutlined } from '@ant-design/icons'
 import { type ModelCatalog, usable } from '@faber/sdk'
 import { Button, Dropdown } from 'antd'
 import { type ReactNode, useMemo } from 'react'
@@ -107,17 +107,12 @@ export function ModelPicker({
           className={`plain ${styles.status}`}
           data-unavailable={(!!modelName && !modelReady) || undefined}
         >
-          {modelReady ? modelName : modelName ? '模型不可用，请重新选择' : '本地命令模式'}
+          <span className={styles.modelName}>
+            {modelReady ? modelName : modelName ? '模型不可用，请重新选择' : '本地命令模式'}
+          </span>
           <DownOutlined aria-hidden />
         </button>
       </Dropdown>
-      <Button
-        type="text"
-        icon={<SettingOutlined />}
-        title="打开模型设置"
-        aria-label="打开模型设置"
-        onClick={onModels}
-      />
     </div>
   ) : (
     <button

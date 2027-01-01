@@ -1,5 +1,5 @@
 import { ActionError } from './invoke'
-import { RunPolicy, type Authority, type Scope } from '../policy/evaluate'
+import { RunPolicy, type Authority, type Scope, type SessionPermission } from '../policy/evaluate'
 import { bindOperation, validDecision, type Challenge, type Consent } from '../approvals/request'
 
 export class UnknownEffect extends ActionError {}
@@ -42,6 +42,7 @@ interface Log {
   evidence?: string
 }
 export interface DispatchContext {
+  permission?: SessionPermission
   signal: AbortSignal
   deadlineAt: number
   ready(): Promise<void>
@@ -51,10 +52,12 @@ export interface DispatchContext {
 }
 
 export class ActionGate {
-  readonly policy = new RunPolicy()
+  readonly policy: RunPolicy
   private keys = new Set<string>()
   private lastEpoch = 0
-  constructor(private ctx: DispatchContext) {}
+  constructor(private ctx: DispatchContext) {
+    this.policy = new RunPolicy(ctx.permission)
+  }
 
   async invoke<T>(request: OperationRequest<T>): Promise<T> {
     const { key, payload, title, detail } = request

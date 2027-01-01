@@ -1,6 +1,6 @@
 import { codingOptions } from '../coding'
 import { z } from 'zod'
-import { agentOptions } from '../runs/agent-run'
+import { agentOptions, permission } from '../runs/agent-run'
 import { inputText } from '../tasks/task'
 
 const name = z.string().trim().min(1).max(100)
@@ -9,6 +9,7 @@ export const project = z.strictObject({ id: z.uuid(), name })
 export const chatPreferences = z.strictObject({
   model: z.union([z.enum(['default', 'local']), z.uuid()]),
   contextEnabled: z.boolean(),
+  permission: permission.optional(),
 })
 export type ChatPreferences = z.infer<typeof chatPreferences>
 export const defaultChatPreferences: ChatPreferences = { model: 'default', contextEnabled: true }

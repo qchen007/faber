@@ -55,7 +55,7 @@ export function ProjectView({
                 onClick: () =>
                   modal.confirm({
                     title: '删除项目？',
-                    content: '移除分组并解除目录绑定，保留会话历史和草稿。原编程任务将无法继续或写回。',
+                    content: '移除分组并解除目录绑定，保留会话历史和草稿。原目录中的任务将无法继续或写回。',
                     okText: '删除',
                     okButtonProps: { danger: true },
                     cancelText: '取消',

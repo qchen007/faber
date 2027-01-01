@@ -59,16 +59,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.context[data-existing] {
-  background: transparent;
-  padding: 0;
-  margin: 0 8px 5px;
-  border: 0;
-  min-height: 0;
-}
-.context[data-existing] .local {
-  display: none;
-}
 @container split (max-width: 950px) {
   .context {
     gap: 4px;

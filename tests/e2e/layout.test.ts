@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { withDesktop } from './desktop'
+import { selectFolder, withDesktop } from './desktop'
 
 test('设置替换工作区导航，返回时保留输入、原页面和侧栏状态', async () => {
   await withDesktop(async (page) => {
@@ -50,7 +50,7 @@ function luminance(rgb: string) {
 }
 
 test('渲染后的侧栏和输入提示文字达到 4.5 倍对比度，窄窗口仍能操作长标题项目', async () => {
-  await withDesktop(async (page) => {
+  await withDesktop(async (page, app) => {
     for (const colorScheme of ['dark', 'light'] as const) {
       await page.emulateMedia({ colorScheme })
       await page.waitForFunction(
@@ -88,8 +88,8 @@ test('渲染后的侧栏和输入提示文字达到 4.5 倍对比度，窄窗口
     await page.setViewportSize({ width: 787, height: 526 })
     const button = (name: string) => page.getByRole('button', { name, exact: true })
     const editor = page.getByRole('textbox', { name: '聊天输入框' })
-    await editor.fill('第一行\n第二行\n第三行\n第四行\n第五行')
-    await page.getByRole('button', { name: '本地命令' }).click()
+    await editor.fill('/')
+    expect(await button('本地命令').count()).toBe(0)
     const list = page.getByRole('group', { name: '命令补全' })
     const rect = await list.boundingBox()
     const box = await editor.boundingBox()
@@ -97,12 +97,9 @@ test('渲染后的侧栏和输入提示文字达到 4.5 倍对比度，窄窗口
     expect(rect.y).toBeGreaterThanOrEqual(0)
     expect(rect.y + rect.height).toBeLessThan(box.y)
     await editor.press('Escape')
-    await button('新建项目').click()
-    await page.keyboard.press('Control+k')
-    expect(await page.getByRole('dialog').count()).toBe(1)
     const name = '项目规划和测试超长标题'.repeat(7)
-    await page.getByRole('textbox', { name: '新建项目' }).fill(name)
-    await page.getByRole('dialog').getByRole('button', { name: '保存' }).click()
+    await selectFolder(app, name)
+    await button('新建项目').click()
     const title = page.getByRole('heading', { name })
     await title.waitFor()
     expect(await button(name).getAttribute('aria-current')).toBe('page')

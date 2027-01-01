@@ -61,10 +61,10 @@ test('定时规则拒绝没有权限的命令、缺失参数、非法时间或�
 })
 
 test('从项目移除分组后聊天与草稿保留，确认删除聊天才删除关联版本和事件', async () => {
-  const { store, client } = fixture()
+  const { store, client, createProject } = fixture()
   const project = { id: id(), name: '工程' }
   const chat = id()
-  await client.workspace({ type: 'saveProject', project })
+  createProject(project)
   await client.workspace({ type: 'createChat', id: chat, projectId: project.id })
   const { run } = await client.start('/plugin create 报表', chat)
   const { artifactId } = await client.read(run.runId)

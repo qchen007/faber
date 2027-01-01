@@ -1,6 +1,6 @@
 # Faber 产品与系统架构
 
-桌面端以会话组织普通问答和编程任务。两者共享会话历史、Host、审批、事件与回执机制。候选、检查、写回及恢复仍按任务和版本区分。实现与验证边界见 [W1–W5 实施记录](./Faber-Implementation.md#会话编程-w1w5)，执行机制见[编程任务设计](./Faber-Coding-Workbench.md)。以下章节保留早期聊天版本的架构与取舍。
+桌面端以会话组织所有任务，统一管理历史、权限、事件和回执。Host 按会话所属项目和模型能力选择工具。候选、检查、写回及恢复仍按任务和版本区分。实现与验证边界见 [W1–W5 实施记录](./Faber-Implementation.md#会话与项目文件-w1w5)，执行机制见[项目文件与变更管理](./Faber-Project-Files.md)。以下章节保留早期聊天版本的架构与取舍。
 
 [当前功能与使用方法](./README.md) · [目录与依赖](./Faber-Directory.md) · [实现核查](./Faber-Implementation.md) · [开发计划](./Faber-Development-Plan.md)
 

@@ -6,6 +6,7 @@ export function createGate(
   decide: (c: Challenge, signal: AbortSignal) => Promise<Consent>,
 ) {
   return new ActionGate({
+    permission: ctx.run.agent?.permission,
     signal: ctx.signal,
     ready: ctx.ready,
     controlVersion: ctx.controlVersion,

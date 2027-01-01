@@ -6,20 +6,17 @@ import {
   PlusOutlined,
   SafetyOutlined,
 } from '@ant-design/icons'
-import type { CodingOptions, Project, Repository } from '@faber/sdk'
+import type { ChatPreferences, Project, Repository } from '@faber/sdk'
 import { App, Button, Dropdown } from 'antd'
 import { useCallback, useEffect, useState } from 'react'
-import { useNameDialog } from '../features/projects/ChatMenu'
 import { client, explain } from '../state/client'
 import styles from './ChatContext.module.css'
 
-export type Intent = 'chat' | CodingOptions['intent']
-const intents = {
-  auto: '自动 · 按需使用工具',
-  chat: '普通聊天',
-  analyze: '分析 · 只读',
-  edit: '修改 · 生成候选',
-  review: '审查 · 只读',
+type Access = NonNullable<ChatPreferences['permission']>
+const permissions = {
+  read: { label: '仅可查看', title: '按需读取项目文件和附件，不修改文件或运行检查' },
+  project: { label: '项目内修改', title: '可在项目内生成变更，运行检查和写回时需确认' },
+  full: { label: '完全权限', title: '允许检查、应用已接受的变更和修改所选附件，无需逐项确认' },
 }
 
 export function useBinding(projectId?: string) {
@@ -48,14 +45,12 @@ export function useBinding(projectId?: string) {
   }
 }
 export function Permission({
-  intent,
+  value,
   onChange,
-  available,
   disabled,
 }: {
-  intent: Intent
-  onChange: (v: Intent) => void
-  available: boolean
+  value: Access
+  onChange: (v: Access) => void
   disabled: boolean
 }) {
   return (
@@ -64,18 +59,13 @@ export function Permission({
       disabled={disabled}
       menu={{
         selectable: true,
-        selectedKeys: [intent],
-        onClick: ({ key }) => onChange(key as Intent),
-        items: (Object.keys(intents) as Intent[]).map((key) => ({
-          key,
-          label: key === 'chat' ? '普通聊天 · 不自动读取项目' : intents[key],
-          disabled: key !== 'chat' && !available,
-          title: available ? undefined : '编程需要支持工具的模型',
-        })),
+        selectedKeys: [value],
+        onClick: ({ key }) => onChange(key as Access),
+        items: Object.entries(permissions).map(([key, item]) => ({ key, ...item })),
       }}
     >
       <Button size="small" type="text" aria-label="选择执行权限" icon={<SafetyOutlined />}>
-        {intent === 'auto' ? '自动' : intents[intent]}
+        {permissions[value].label}
         <DownOutlined />
       </Button>
     </Dropdown>
@@ -83,61 +73,23 @@ export function Permission({
 }
 interface Props {
   project?: Project
-  existing?: boolean
   projects: Project[]
   disabled: boolean
   binding?: Repository
-  save: (p: Project) => Promise<boolean>
-  refresh: () => Promise<unknown>
+  onCreate(): void
   onSelect: (id?: string) => void
   onBound: () => void
 }
-export function ChatContext({
-  project,
-  existing,
-  projects,
-  disabled,
-  binding,
-  save,
-  refresh,
-  onSelect,
-  onBound,
-}: Props) {
-  const dialog = useNameDialog()
-  const { message } = App.useApp()
-  const [busy, setBusy] = useState(false)
-  async function folder(id: string) {
-    setBusy(true)
-    try {
-      const board = await client.pickWorkspace(id)
-      if (board?.binding) {
-        await refresh()
-        onSelect(id)
-        onBound()
-      }
-    } catch (e) {
-      void message.error(explain(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-  function create() {
-    dialog('新建项目', '', async (name) => {
-      const id = crypto.randomUUID()
-      if (!(await save({ id, name }))) return false
-      onSelect(id)
-      return true
-    })
-  }
+export function ChatContext({ project, projects, disabled, binding, onCreate, onSelect, onBound }: Props) {
   return (
-    <div className={styles.context} data-existing={existing || undefined}>
+    <div className={styles.context}>
       <span className={styles.local}>
         <DesktopOutlined />
         本机
       </span>
       <Dropdown
         trigger={['click']}
-        disabled={busy || disabled}
+        disabled={disabled}
         menu={{
           selectable: true,
           selectedKeys: [project?.id ?? 'none'],
@@ -147,18 +99,16 @@ export function ChatContext({
             ...projects.map((p) => ({ key: p.id, label: p.name, icon: <FolderOpenOutlined /> })),
             { type: 'divider' },
             { key: 'add', icon: <PlusOutlined />, label: '新建项目…' },
-            { key: 'pick', icon: <FolderOpenOutlined />, label: '打开文件夹为新项目…' },
           ],
           onClick: ({ key }) => {
-            if (key === 'add') create()
-            else if (key === 'pick') void folder(crypto.randomUUID())
+            if (key === 'add') onCreate()
             else onSelect(key === 'none' ? undefined : key)
           },
         }}
       >
         <button
           className={`plain ${styles.select}`}
-          aria-label={existing ? '更改会话项目' : '选择会话项目'}
+          aria-label="选择会话项目"
           title={project?.name ?? '不在项目中'}
           type="button"
         >
@@ -212,7 +162,7 @@ export function Directory({
                 onClick: () =>
                   modal.confirm({
                     title: '更换项目目录？',
-                    content: '更换后原目录的编程任务将无法继续或写回。',
+                    content: '更换后，原目录中的任务将无法继续或写回。',
                     okText: '选择目录',
                     cancelText: '取消',
                     onOk: () => update(),

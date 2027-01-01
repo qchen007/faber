@@ -26,7 +26,7 @@ const record = connectionFields.extend({
   models: z.array(modelDefinition).max(2000),
   ref: z.uuid().optional(),
   sessionOnly: z.boolean(),
-  approvedFor: z.string().optional(),
+  approvedFor: z.string().optional(), // Read older profiles without retaining obsolete approvals.
 })
 type Record = z.infer<typeof record>
 const document = z.strictObject({
@@ -70,6 +70,7 @@ export class ModelsStore {
       const data = document.parse(JSON.parse(await readFile(this.file, 'utf8')))
       for (const connection of data.connections) {
         validate(connection)
+        delete connection.approvedFor
         if (connection.ref) {
           try {
             await this.key(connection)
@@ -94,7 +95,6 @@ export class ModelsStore {
       canEncrypt: this.vault.available,
       connections: this.data.connections.map(({ ref, sessionOnly, approvedFor, ...c }) => ({
         ...c,
-        approved: approvedFor === target(c),
         credential: !ref
           ? 'none'
           : this.unavailable.has(ref)
@@ -143,7 +143,7 @@ export class ModelsStore {
     ) {
       throw new ProviderError('原模型已停用或配置已变化，请确认目标后重新发送。')
     }
-    return { connection, model, approved: connection.approvedFor === target(connection) }
+    return { connection, model }
   }
 
   async key(connection: Record) {
@@ -162,17 +162,6 @@ export class ModelsStore {
     const result = this.pending.then(op)
     this.pending = result.catch(() => {})
     return result
-  }
-
-  remember(ref: ModelRef) {
-    return this.serialize(async () => {
-      const { connection } = this.resolve(ref)
-      const data = structuredClone(this.data)
-      const item = data.connections.find((c) => c.id === connection.id)
-      if (!item) throw new ProviderError(stale)
-      item.approvedFor = target(item)
-      await this.commit(data)
-    })
   }
 
   private async commit(next: Document) {
@@ -237,7 +226,6 @@ export class ModelsStore {
             ...fields,
             revision: command.revision + 1,
             models: same ? old.models : [],
-            approvedFor: same && key === undefined && fields.enabled ? old.approvedFor : undefined,
             sessionOnly: key === undefined ? !!old?.sessionOnly : !!key && !!command.sessionOnly,
             ref: key === undefined ? old?.ref : newRef,
           }
@@ -260,8 +248,7 @@ export class ModelsStore {
           if (command.type === 'deleteConnection') {
             oldRef = c.ref
             data.connections = data.connections.filter((item) => item !== c)
-          } else if (command.type === 'revoke') c.approvedFor = undefined
-          else if (command.type === 'discover') {
+          } else if (command.type === 'discover') {
             const existing = new Set(c.models.map((m) => m.modelId))
             const added = (ids ?? []).filter((id) => !existing.has(id)).slice(0, 2000 - c.models.length)
             c.models.push(...added.map((id) => createModel(id, 'discovered')))

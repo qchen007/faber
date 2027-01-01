@@ -34,7 +34,7 @@ export function bindAgent(window: BrowserWindow, url: string, runtime: ReturnTyp
     verifyWindow(event, window, url)
     const projectId = z.uuid().parse(id)
     const result = await dialog.showOpenDialog(window, {
-      title: '选择项目目录 · 允许本地预览，Agent 读取和外发另行确认',
+      title: '选择本地项目文件夹 · 会话可按需读取文件并发送给所选模型',
       properties: ['openDirectory'],
     })
     if (result.canceled || !result.filePaths[0]) return null

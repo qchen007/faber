@@ -7,10 +7,9 @@ import {
   PushpinFilled,
   RightOutlined,
 } from '@ant-design/icons'
-import type { Chat, Project } from '@faber/sdk'
+import type { Chat } from '@faber/sdk'
 import { Button, Tooltip } from 'antd'
 import { useEffect, useState } from 'react'
-import { useNameDialog } from './ChatMenu'
 import { type ChatActions, ChatRow } from './ChatRow'
 import styles from './ProjectTree.module.css'
 
@@ -21,7 +20,7 @@ interface Props {
   selectedProject?: string
   projectId?: string
   ready: boolean
-  onSave(project: Project): Promise<boolean>
+  onCreate(): void
   onOpenProject(id: string): void
   onNewChat(id: string): void
 }
@@ -33,13 +32,12 @@ export function ProjectTree({
   selectedProject,
   projectId,
   ready,
-  onSave,
+  onCreate,
   onOpenProject,
   onNewChat,
 }: Props) {
   const { projects } = actions
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
-  const nameDialog = useNameDialog()
   const recent = [...available].sort((a, b) => b.updatedAt - a.updatedAt)
   const [all, setAll] = useState(false)
   const [seen, setSeen] = useState<Record<string, string>>({})
@@ -89,15 +87,6 @@ export function ProjectTree({
     )
   }
 
-  function createProject() {
-    nameDialog('新建项目', '', async (name) => {
-      const id = crypto.randomUUID()
-      const saved = await onSave({ id, name })
-      if (saved) onOpenProject(id)
-      return saved
-    })
-  }
-
   return (
     <div className={styles.tree}>
       <div className={styles.projectHeader}>
@@ -109,12 +98,12 @@ export function ProjectTree({
             disabled={!ready}
             icon={<PlusOutlined />}
             size="small"
-            onClick={createProject}
+            onClick={onCreate}
           />
         </Tooltip>
       </div>
       {!projects.length && (
-        <button type="button" className={`plain ${styles.empty}`} disabled={!ready} onClick={createProject}>
+        <button type="button" className={`plain ${styles.empty}`} disabled={!ready} onClick={onCreate}>
           <FolderOutlined />
           创建第一个项目
         </button>

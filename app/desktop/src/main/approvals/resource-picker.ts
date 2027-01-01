@@ -11,7 +11,7 @@ export class ResourcePicker {
   private files = new Map<string, Selection>()
   async pick(window: BrowserWindow, sessionId: string) {
     const answer = await dialog.showOpenDialog(window, {
-      title: '选择本次 Agent 可读取的文本文件（外发另行确认）',
+      title: '选择本次会话可读取并发送给模型的文本文件',
       buttonLabel: '允许本次读取',
       properties: ['openFile', 'multiSelections'],
     })

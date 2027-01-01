@@ -10,7 +10,7 @@ export function agentExecutor(client: PrivateClient, work?: WorkStore): NonNulla
     const { run, revision, signal } = ctx
     const gate = createGate(ctx, (c, wait) => client.call(run.runId, 'approve', c, wait))
     if (run.agent?.spec.mode === 'coding') {
-      if (!work) throw new UserError('编程功能不可用。')
+      if (!work) throw new UserError('项目目录不可用。')
       return driveWork(work, client, gate, ctx, input, run.agent.spec)
     }
     if (revision) {

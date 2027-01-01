@@ -5,12 +5,12 @@ import { test, expect } from 'vitest'
 import { createModel } from '../../../packages/runtime/src/domain/models'
 import { withDesktop } from '../desktop'
 
-test.each(['full', 'partial', 'required-denied', 'invalid-citation', 'program'])(
+test.each(['answer', 'full', 'partial', 'missing-citation', 'invalid-citation', 'program'])(
   'T16/T17/T19 真实桌面进程与本地模型协议 %s',
   async (scenario) => {
     const partial = scenario === 'partial'
     const program = scenario === 'program'
-    const refuse = partial || scenario === 'required-denied'
+    const skipSecond = partial || scenario === 'missing-citation'
     const received: string[] = []
     const server = createServer(async (req, res) => {
       let body = ''
@@ -36,7 +36,7 @@ test.each(['full', 'partial', 'required-denied', 'invalid-citation', 'program'])
           : { content: 'done' }
         : tools
           ? {
-              tool_calls: ['A', 'B'].map((source, i) => ({
+              tool_calls: (skipSecond ? ['A'] : ['A', 'B']).map((source, i) => ({
                 id: 'call' + i,
                 type: 'function',
                 function: {
@@ -49,7 +49,7 @@ test.each(['full', 'partial', 'required-denied', 'invalid-citation', 'program'])
               content:
                 scenario === 'invalid-citation'
                   ? '伪造引用 [A:100-105]'
-                  : '本周交付 [A:1-40]' + (partial ? '' : '，风险 [B:12-28]'),
+                  : '本周交付 [A:1-40]' + (skipSecond ? '' : '，风险 [B:12-28]'),
             }
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(
         JSON.stringify({
@@ -96,26 +96,25 @@ test.each(['full', 'partial', 'required-denied', 'invalid-citation', 'program'])
           const script = join(await app.evaluate(({ app }) => app.getPath('userData')), 'test.js')
           if (program) writeFileSync(script, 'let x = 1;')
           await app.evaluate(
-            ({ dialog }, { paths, partial, target }) => {
+            ({ dialog }, { paths, target }) => {
               dialog.showOpenDialog = async () => ({ canceled: false, filePaths: paths })
               dialog.showSaveDialog = async () => ({ canceled: false, filePath: target })
               dialog.showMessageBox = async (...args: unknown[]) => {
                 const opts = args.at(-1) as { message: string }
-                return { response: partial && opts.message.includes('[B:') ? 0 : 1, checkboxChecked: false }
+                return { response: opts.message.includes('导出') ? 1 : 0, checkboxChecked: false }
               }
             },
             {
               paths: program
                 ? [script]
                 : ['A', 'B'].map((id) => resolve('tests/fixtures/agent/' + id + '.txt')),
-              partial: refuse,
               target,
             },
           )
-          await page.getByRole('button', { name: 'Agent 资料' }).click()
+          await page.getByRole('button', { name: '添加文件' }).click()
           if (program) {
-            await page.getByText('申请修改文件').click()
-            await page.getByText('检查 JS 语法').click()
+            await page.getByRole('button', { name: '选择执行权限' }).click()
+            await page.getByRole('menuitem', { name: '完全权限' }).click()
             const editor = page.getByRole('textbox', { name: '聊天输入框' })
             await editor.fill('把 x 改为 42，再检查语法')
             await editor.press('Enter')
@@ -131,13 +130,28 @@ test.each(['full', 'partial', 'required-denied', 'invalid-citation', 'program'])
             return
           }
           await page.getByText('A · A.txt').waitFor()
+          if (scenario === 'answer') {
+            const editor = page.getByRole('textbox', { name: '聊天输入框' })
+            await editor.fill('根据资料回答问题')
+            await editor.press('Enter')
+            await page.getByText(/本周交付/).first().waitFor()
+            expect(received[0]).not.toMatch(/workspace_applyPatch|checks_run/)
+            await editor.fill('接着说')
+            await editor.press('Enter')
+            await expect.poll(() => received.length).toBe(3)
+            expect(received[2]).toContain('根据资料回答问题')
+            expect(received[2]).toContain('本周交付')
+            expect(received[2]).not.toMatch(/A_ONLY|B_ONLY|workspace_readText/)
+            return
+          }
+          await page.getByText('带引用文档').click()
           if (partial) await page.getByText('允许部分结果').click()
           const input = page.getByRole('textbox', { name: '聊天输入框' })
           await input.fill('生成带出处的周报')
           await input.press('Enter')
-          if (scenario === 'required-denied' || scenario === 'invalid-citation') {
+          if (scenario === 'missing-citation' || scenario === 'invalid-citation') {
             await page.getByRole('button', { name: '重新选取资料并重试' }).waitFor()
-            expect(received).toHaveLength(refuse ? 1 : 3)
+            expect(received).toHaveLength(3)
             expect(await page.getByRole('button', { name: '查看与修订草稿' }).count()).toBe(0)
             return
           }

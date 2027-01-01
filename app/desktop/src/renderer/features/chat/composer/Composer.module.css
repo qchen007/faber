@@ -38,21 +38,9 @@
 .tools {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
   margin-top: 6px;
-}
-.tools button[aria-expanded] {
-  color: var(--muted);
-  font-size: 0.93rem;
-}
-.tools .context {
-  margin: 0 auto 0 4px;
-  min-width: 0;
-  color: var(--muted);
-}
-.context > span:first-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .shortcuts {
   display: flex;
@@ -118,11 +106,6 @@
   font-size: 0.9rem;
   overflow-wrap: anywhere;
 }
-.tools {
-  flex-wrap: wrap;
-  gap: 4px;
-  justify-content: flex-start;
-}
 .send {
   display: flex;
   align-items: center;
@@ -132,18 +115,14 @@
   min-width: 0;
 }
 .send > :first-child {
-  max-width: calc(100% - 42px);
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 100%;
 }
 .send > :last-child {
   flex: none;
 }
 @container composer (max-width: 495px) {
-  .tools .context {
-    margin-left: 0;
-  }
-  .usage {
-    display: none;
-  }
   .box {
     padding: 10px;
   }
