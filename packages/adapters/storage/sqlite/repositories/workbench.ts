@@ -2,10 +2,11 @@ import type { DatabaseSync } from 'node:sqlite'
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import {
   UserError,
+  projectActivity,
   workStep,
   type CodingOptions,
   type WorkStore,
-  type RootGrant,
+  type WorkspaceRoot,
   type WorkDetail,
   type WorkStep,
   type Run,
@@ -14,12 +15,6 @@ import {
 } from '@faber/runtime/domain'
 
 export const workSchema = `
- CREATE TABLE IF NOT EXISTS workspace_bindings(
-   projectId TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-   bindingId TEXT PRIMARY KEY, generation INTEGER NOT NULL, identity TEXT NOT NULL,
-   name TEXT NOT NULL, branch TEXT NOT NULL, active INTEGER NOT NULL, UNIQUE(projectId,generation)
- ) STRICT;
- CREATE UNIQUE INDEX IF NOT EXISTS active_binding ON workspace_bindings(projectId) WHERE active=1;
  CREATE TABLE IF NOT EXISTS work_runs(
    runId TEXT PRIMARY KEY REFERENCES runs ON DELETE CASCADE,
    projectId TEXT NOT NULL,bindingId TEXT NOT NULL, changeId TEXT, purpose TEXT NOT NULL, command TEXT
@@ -33,24 +28,19 @@ export const workSchema = `
    command TEXT NOT NULL, decision TEXT NOT NULL
  ) STRICT;
 `
-const stale = () => new UserError('目录绑定已失效，请重新选择原文件夹。')
+const stale = () => new UserError('项目目录绑定已变更，请刷新后在当前项目中重新发送。')
 
 export class WorkRepository implements WorkStore {
-  private live = new Map<string, RootGrant>()
-  private offers = new Map<string, { projectId: string; root: RootGrant; expires: number }>()
   private key?: Buffer
   constructor(
     private db: DatabaseSync,
     temporary: boolean,
+    private attached: boolean,
   ) {
     if (temporary) this.key = randomBytes(32)
   }
   unlock(key: Uint8Array) {
     if (!this.key && key.byteLength === 32) this.key = Buffer.from(key)
-  }
-  offer(projectId: string, ticket: string, root: RootGrant) {
-    this.offers.clear()
-    this.offers.set(ticket, { projectId, root, expires: Date.now() + 60000 })
   }
   private ensureIdle() {
     if (this.active()) throw new UserError('请先停止项目任务。')
@@ -61,82 +51,72 @@ export class WorkRepository implements WorkStore {
       .get()
   }
   binding(projectId: string): Repository | undefined {
-    const row = this.db
-      .prepare('SELECT * FROM workspace_bindings WHERE projectId=? AND active=1')
-      .get(projectId)
+    const row = this.db.prepare('SELECT * FROM project_directories WHERE projectId=?').get(projectId)
     if (!row) return
-    const bindingId = String(row.bindingId)
-    const root = this.live.get(bindingId)
     return {
       projectId,
-      bindingId,
+      bindingId: String(row.bindingId),
       generation: Number(row.generation),
+      identity: String(row.identity),
+      root: String(row.root),
       name: String(row.name),
       branch: String(row.branch),
-      authorized: !!root,
-      ...(root && { root: root.path }),
     }
   }
-  bind(projectId: string, ticket: string) {
+  bind(projectId: string, root: WorkspaceRoot) {
     this.ensureIdle()
-    const offer = this.offers.get(ticket)
-    this.offers.delete(ticket)
-    if (!offer || offer.projectId !== projectId || offer.expires <= Date.now()) throw stale()
-    const { root } = offer
-    if (!this.db.prepare('SELECT 1 FROM projects WHERE id=?').get(projectId)) {
-      const label = root.name.slice(0, 88).trim() || '工作区'
-      let name = label
-      for (let i = 2; this.db.prepare('SELECT 1 FROM projects WHERE name=? COLLATE NOCASE').get(name); i++)
-        name = label + ' ' + i
-      this.db.prepare('INSERT INTO projects VALUES(?,?)').run(projectId, name)
+    this.db.exec('SAVEPOINT bind_directory')
+    try {
+      if (!this.db.prepare('SELECT 1 FROM projects WHERE id=?').get(projectId)) {
+        const label = root.name.slice(0, 88).trim() || '工作区'
+        let name = label
+        for (let i = 2; this.db.prepare('SELECT 1 FROM projects WHERE name=? COLLATE NOCASE').get(name); i++)
+          name = label + ' ' + i
+        this.db.prepare('INSERT INTO projects VALUES(?,?)').run(projectId, name)
+      }
+      const old = this.binding(projectId)
+      const same = old?.identity === root.identity
+      if (old && !same) this.ensureResolved(old.bindingId)
+      const bindingId = same ? old.bindingId : crypto.randomUUID()
+      const generation = same ? old.generation : (old?.generation ?? 0) + 1
+      this.db.prepare(`INSERT INTO project_directories(projectId,bindingId,generation,identity,root,name,branch)
+        VALUES(?,?,?,?,?,?,?) ON CONFLICT(projectId) DO UPDATE SET
+        bindingId=excluded.bindingId,generation=excluded.generation,identity=excluded.identity,
+        root=excluded.root,name=excluded.name,branch=excluded.branch`)
+        .run(projectId, bindingId, generation, root.identity, root.path, root.name, root.branch)
+      const binding = this.binding(projectId)!
+      this.db.exec('RELEASE bind_directory')
+      return binding
+    } catch (error) {
+      this.db.exec('ROLLBACK TO bind_directory; RELEASE bind_directory')
+      throw error
     }
-    const old = this.db
-      .prepare('SELECT * FROM workspace_bindings WHERE projectId=? ORDER BY generation DESC LIMIT 1')
-      .get(projectId)
-    if (old?.active && old.identity === root.identity) {
-      this.db
-        .prepare('UPDATE workspace_bindings SET branch=? WHERE bindingId=?')
-        .run(root.branch, old.bindingId!)
-      this.live.set(String(old.bindingId), root)
-    } else {
-      if (old?.active) this.unbind(String(old.bindingId), Number(old.generation))
-      const bindingId = crypto.randomUUID()
-      this.db
-        .prepare('INSERT INTO workspace_bindings VALUES(?,?,?,?,?,?,1)')
-        .run(projectId, bindingId, Number(old?.generation ?? 0) + 1, root.identity, root.name, root.branch)
-      this.live.set(bindingId, root)
-    }
-    return this.binding(projectId)!
+  }
+  private ensureResolved(bindingId: string) {
+    const pending = (schema: 'main' | 'catalog') => this.db.prepare(`
+      SELECT 1 FROM ${schema}.action_calls a JOIN ${schema}.work_runs w USING(runId)
+      WHERE bindingId=? AND a.operation='write' AND a.state IN ('dispatchCommitted','unknown')`).get(bindingId)
+    if (pending('main') || (this.attached &&
+        this.db.prepare("SELECT 1 FROM catalog.sqlite_schema WHERE name='work_runs'").get() && pending('catalog')))
+      throw new UserError('请先核对未确认的写入。')
   }
   unbind(bindingId: string, generation: number) {
     this.ensureIdle()
-    if (
-      this.db
-        .prepare(`SELECT 1 FROM action_calls a JOIN work_runs w USING(runId)
-      WHERE bindingId=? AND a.operation='write' AND a.state IN ('dispatchCommitted','unknown')`)
-        .get(bindingId)
-    )
-      throw new UserError('请先核对未确认的写入。')
-    if (
-      !this.db
-        .prepare('UPDATE workspace_bindings SET active=0 WHERE bindingId=? AND generation=? AND active=1')
-        .run(bindingId, generation).changes
-    )
-      throw stale()
-    this.live.delete(bindingId)
+    this.ensureResolved(bindingId)
+    if (!this.db.prepare('DELETE FROM project_directories WHERE bindingId=? AND generation=?')
+        .run(bindingId, generation).changes) throw stale()
   }
   project(bindingId: string) {
-    const row = this.db
-      .prepare('SELECT projectId FROM workspace_bindings WHERE bindingId=? AND active=1')
-      .get(bindingId)
+    const row = this.db.prepare('SELECT projectId FROM project_directories WHERE bindingId=?').get(bindingId)
     if (!row) throw stale()
     return String(row.projectId)
   }
   root(spec: Pick<CodingOptions, 'bindingId' | 'generation'>) {
     if (!this.key) throw new UserError('系统安全存储不可用，无法保存项目记录。请使用临时模式。')
-    const value = this.live.get(spec.bindingId)
-    if (!value || this.binding(this.project(spec.bindingId))?.generation !== spec.generation) throw stale()
-    return value
+    const row = this.db.prepare(`SELECT d.root, d.identity, d.branch, p.name FROM project_directories d
+      JOIN projects p ON p.id=d.projectId WHERE d.bindingId=? AND d.generation=?`).get(spec.bindingId, spec.generation)
+    if (!row) throw stale()
+    return { path: String(row.root), identity: String(row.identity), name: String(row.name), branch: String(row.branch) }
   }
   budget(taskId: string) {
     const row = this.db
@@ -197,6 +177,10 @@ export class WorkRepository implements WorkStore {
     } catch {
       throw new UserError('工作记录已损坏或系统密钥不可用。')
     }
+  }
+  // Enrich explicit reads only. Never copy private work records to the plaintext event journal.
+  activity(row: Record<string, unknown>) {
+    if (this.key && row.body) return projectActivity(this.decode(row))
   }
   change(taskId: string, changeId: string) {
     const row = this.db

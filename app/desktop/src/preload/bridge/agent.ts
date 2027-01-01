@@ -26,8 +26,8 @@ export const agent: AgentBridge = {
   async panel(request) {
     return panelResponse.parse(await ipcRenderer.invoke(panelChannel,panelRequest.parse(request)))
   },
-  pickWorkspace(projectId) {
-    return ipcRenderer.invoke(folderChannel, projectId)
+  async pickWorkspace(projectId) {
+    return response.nullable().parse(await ipcRenderer.invoke(folderChannel, projectId))
   },
   verifyCitation(params) {
     return ipcRenderer.invoke(citationChannel, citationRequest.parse(params))

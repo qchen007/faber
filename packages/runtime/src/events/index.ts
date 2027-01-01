@@ -1,10 +1,10 @@
-import { agentProgress, run } from '../domain'
+import { agentProgress, run, workActivity } from '../domain'
 import type { z } from 'zod'
 
 // Each run has its own contiguous cursor. Reading events never executes actions.
 export const runEvent = run
   .pick({ runId: true, sequence: true, status: true, updatedAt: true })
-  .extend({ progress: agentProgress.optional() })
+  .extend({ progress: agentProgress.optional(), activity: workActivity.optional() })
 export type RunEvent = z.infer<typeof runEvent>
 
 export type Listener = (event: RunEvent) => void

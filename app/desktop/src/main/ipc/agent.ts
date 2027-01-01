@@ -29,20 +29,18 @@ export function verifyWindow(event: IpcMainInvokeEvent, window: BrowserWindow, u
 }
 
 export function bindAgent(window: BrowserWindow, url: string, runtime: ReturnType<typeof launchRuntime>) {
-  const files=bindLocalPanel(window, runtime,(event)=>verifyWindow(event,window,url))
+  bindLocalPanel(window, runtime, (event) => verifyWindow(event, window, url))
   ipcMain.handle(folderChannel, async (event, id: unknown) => {
     verifyWindow(event, window, url)
     const projectId = z.uuid().parse(id)
     const result = await dialog.showOpenDialog(window, {
-      title: '选择本地项目文件夹 · 会话可按需读取文件并发送给所选模型',
+      title: '绑定本地项目文件夹 · 持续保存目录，项目上下文将发送给所选模型',
       properties: ['openDirectory'],
     })
     if (result.canceled || !result.filePaths[0]) return null
     const root = await selectRoot(result.filePaths[0])
     verifyWindow(event, window, url)
-    const ticket=runtime.offerWorkspace(projectId, root)
-    files.offer(ticket,root)
-    return ticket
+    return runtime.request({ type: 'bindDirectory', projectId, root })
   })
   ipcMain.handle(citationChannel, async (event, params: unknown) => {
     verifyWindow(event, window, url)
@@ -115,10 +113,7 @@ export function bindAgent(window: BrowserWindow, url: string, runtime: ReturnTyp
       if (response !== 1) return entry
       verifyWindow(event, window, url)
     }
-    const result=await runtime.request(command)
-    if(command.type==='bindWorkspace'&&result.kind==='board'&&result.binding)files.bind(command.ticket,result.binding)
-    if(command.type==='unbindWorkspace'&&result.kind==='board')files.revoke(command.bindingId)
-    return result
+    return runtime.request(command)
   })
   const unsubscribe = runtime.subscribe((event) => {
     if (!window.isDestroyed() && window.webContents.getURL() === url) {

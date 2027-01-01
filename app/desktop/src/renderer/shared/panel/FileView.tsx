@@ -27,7 +27,7 @@ function useLocal({ target, path }: RequestTarget, type: 'list' | 'read', refres
   useEffect(() => {
     let live = true
     setData(undefined)
-    const error = { kind: 'error', message: '文件读取失败，请检查目录授权。' } as const
+    const error = { kind: 'error', message: '文件读取失败，请检查文件和目录位置。' } as const
     void client.panel?.({ type, path, target }).then(
       (result) => {
         if (live) setData({ refresh, result })

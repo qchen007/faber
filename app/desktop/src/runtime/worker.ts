@@ -10,7 +10,7 @@ const privateClient = new PrivateClient((privateRequest) =>
   process.parentPort.postMessage({ privateRequest }),
 )
 const models = new WorkerModels((request) => process.parentPort.postMessage({ inference: request }))
-const store = openStore(process.argv[2])
+const store = openStore(process.argv[2], process.argv[3])
 const host = createDesktopHost(
   store,
   models.forRun.bind(models),
@@ -20,11 +20,6 @@ const host = createDesktopHost(
 host.subscribe((event) => process.parentPort.postMessage({ event }))
 
 process.parentPort.on('message', ({ data }) => {
-  if (data?.workspaceOffer) {
-    const { projectId, ticket, root } = data.workspaceOffer
-    store.work.offer(projectId, ticket, root)
-    return
-  }
   if (data?.workKey) {
     store.work.unlock(data.workKey)
     return

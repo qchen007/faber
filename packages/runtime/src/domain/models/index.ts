@@ -142,14 +142,17 @@ export const modelRoute = z.strictObject({
   ref: modelRef,
   contextWindow: z.int().positive(),
   outputTokens: z.int().positive(),
+  projectOutputTokens: z.int().positive().optional(),
 })
 export type ModelRoute = z.infer<typeof modelRoute>
 
 // The worker and the provider must reserve the same space, including thinking tokens.
-export function modelLimits(model: ModelDefinition) {
+export function modelLimits(model: ModelDefinition, project = false) {
   const contextWindow = model.contextWindow ?? 8192
   const p = model.parameters
-  const automatic = Math.max(Math.min(4096, Math.floor(contextWindow / 2)), p.thinkingBudget ? p.thinkingBudget + 1024 : 1)
+  // Project messages also need space for tool schemas, file excerpts and tool responses.
+  const share = Math.floor(contextWindow / (project ? 5 : 2))
+  const automatic = Math.max(Math.min(4096, share), p.thinkingBudget ? p.thinkingBudget + 1024 : 1)
   const outputTokens = p.maxOutputTokens ?? Math.min(model.maxOutput ?? Infinity, automatic)
   return { contextWindow, outputTokens }
 }

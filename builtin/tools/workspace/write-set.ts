@@ -2,11 +2,11 @@ import { join, dirname } from 'node:path'
 import { open, rename, unlink } from 'node:fs/promises'
 import { createPatch } from 'diff'
 import { ActionError, UnknownEffect, fingerprint, type ActionGate } from '@faber/actions'
-import type { RootGrant, ChangeSet, ChangeFile, Comparison, WorkDetail } from '@faber/runtime/domain'
+import type { WorkspaceRoot, ChangeSet, ChangeFile, Comparison, WorkDetail } from '@faber/runtime/domain'
 import { disk, capture, treeDigest } from './tree'
 import { changeFile } from './candidate'
 
-export async function compare(root: RootGrant, change: ChangeSet): Promise<Comparison[]> {
+export async function compare(root: WorkspaceRoot, change: ChangeSet): Promise<Comparison[]> {
   return Promise.all(
     change.files.map(async (file) => {
       try {
@@ -31,7 +31,7 @@ export async function compare(root: RootGrant, change: ChangeSet): Promise<Compa
 }
 
 export async function reverse(
-  root: RootGrant,
+  root: WorkspaceRoot,
   change: ChangeSet,
   receipts: WorkDetail['receipts'],
   signal: AbortSignal,
@@ -57,7 +57,7 @@ export async function reverse(
   }
 }
 
-async function write(root: RootGrant, f: ChangeFile, signal: AbortSignal) {
+async function write(root: WorkspaceRoot, f: ChangeFile, signal: AbortSignal) {
   const target = join(root.path, f.path)
   const original = await disk(root, f.path)
   if ((original?.hash ?? null) !== f.beforeHash || (original?.identity ?? null) !== f.beforeIdentity)
@@ -103,7 +103,7 @@ async function write(root: RootGrant, f: ChangeFile, signal: AbortSignal) {
 
 const writing = new Set<string>()
 export async function applySet(
-  root: RootGrant,
+  root: WorkspaceRoot,
   change: ChangeSet,
   gate: ActionGate,
   runId: string,

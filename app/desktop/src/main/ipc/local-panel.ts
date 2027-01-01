@@ -2,12 +2,12 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { dialog, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
-import { panelChannel, panelRequest, type PanelResponse, type Repository } from '@faber/protocol'
-import type { RootGrant } from '@faber/runtime/domain'
+import { panelChannel, panelRequest, type PanelResponse } from '@faber/protocol'
+import type { WorkspaceRoot } from '@faber/runtime/domain'
 import { listDirectory, previewFile, selectRoot, verifyRoot } from '@builtin/tools/workspace/tree'
 import type { launchRuntime } from '../processes/runtime'
 
-// The renderer may request a terminal for a grant, but cannot supply an executable or command.
+// The renderer may request a terminal for a selected folder, but cannot supply an executable or command.
 function launchTerminal(cwd: string) {
   const [executable, args]: [string, string[]] =
     process.platform === 'win32'
@@ -39,43 +39,35 @@ export function bindLocalPanel(
   runtime: ReturnType<typeof launchRuntime>,
   verify: (event: IpcMainInvokeEvent) => void,
 ) {
-  const pending = new Map<string, RootGrant>()
-  const grants = new Map<string, RootGrant>()
+  const previews = new Map<string, WorkspaceRoot>()
   ipcMain.handle(panelChannel, async (event, raw: unknown): Promise<PanelResponse> => {
     verify(event)
     const command = panelRequest.parse(raw)
     try {
       if (command.type === 'pick') {
         const selected = await dialog.showOpenDialog(window, {
-          title: '为当前会话选择本地预览目录 · 不授权 Agent',
+          title: '为当前会话选择本地预览目录 · 仅在本机查看',
           properties: ['openDirectory'],
         })
         if (selected.canceled || !selected.filePaths[0]) return { kind: 'cancelled' }
         const root = await selectRoot(selected.filePaths[0])
         verify(event)
         const id = randomUUID()
-        grants.set('local:' + id, root)
+        previews.set(id, root)
         return { kind: 'local', id, name: root.name }
       }
       const { target } = command
-      const id = target.kind === 'local' ? 'local:' + target.id : target.bindingId
-      const root = grants.get(id)
-      if (!root) throw new Error()
-      async function check() {
+      async function resolveTarget() {
         verify(event)
-        if (target.kind === 'project') {
-          const board = await runtime.request({ type: 'listTasks', projectId: target.projectId, bindingOnly: true })
-          if (
-            board.kind !== 'board' ||
-            !board.binding?.authorized ||
-            board.binding.bindingId !== target.bindingId ||
-            board.binding.generation !== target.generation ||
-            board.binding.root !== root?.path
-          )
-            throw new Error()
-        }
+        if (target.kind === 'local') return previews.get(target.id)
+        const board = await runtime.request({ type: 'listTasks', projectId: target.projectId, bindingOnly: true })
+        if (board.kind !== 'board' || board.binding?.bindingId !== target.bindingId ||
+            board.binding.generation !== target.generation) throw new Error()
+        const { root: path, name, branch, identity } = board.binding
+        return { path, name, branch, identity }
       }
-      await check()
+      const root = await resolveTarget()
+      if (!root) throw new Error()
       if (command.type === 'terminal') {
         const answer = await dialog.showMessageBox(window, {
           type: 'question',
@@ -87,7 +79,7 @@ export function bindLocalPanel(
           noLink: true,
         })
         if (answer.response !== 1) return { kind: 'cancelled' }
-        await check()
+        await resolveTarget()
         await verifyRoot(root)
         await launchTerminal(root.path)
         return { kind: 'opened' }
@@ -96,35 +88,20 @@ export function bindLocalPanel(
         command.type === 'list'
           ? { kind: 'folder' as const, items: await listDirectory(root, command.path) }
           : await previewFile(root, command.path)
-      await check()
+      await resolveTarget()
       return result
     } catch {
       return {
         kind: 'error',
         message:
           command.type === 'terminal'
-            ? '无法打开系统终端，请检查目录授权与终端安装。'
-            : '无法预览。请检查目录授权、忽略规则、文件类型和大小。',
+            ? '无法打开系统终端，请检查目录位置与终端安装。'
+            : '无法预览。请检查目录位置、忽略规则、文件类型和大小。',
       }
     }
   })
   window.once('closed', () => {
     ipcMain.removeHandler(panelChannel)
-    pending.clear()
-    grants.clear()
+    previews.clear()
   })
-  return {
-    offer(ticket: string, root: RootGrant) {
-      pending.set(ticket, root)
-      setTimeout(() => pending.delete(ticket), 60000).unref()
-    },
-    bind(ticket: string, binding: Repository) {
-      const root = pending.get(ticket)
-      pending.delete(ticket)
-      if (root && root.path === binding.root) grants.set(binding.bindingId, root)
-    },
-    revoke(id: string) {
-      grants.delete(id)
-    },
-  }
 }

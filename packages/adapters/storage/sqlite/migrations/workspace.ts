@@ -1,9 +1,15 @@
-export const workspaceSchema = `
-  CREATE TABLE IF NOT EXISTS projects (
+// Project metadata outlives chat history. With temporary chats only the catalog is on disk.
+export const workspaceSchema = (catalog: 'main' | 'catalog') => `
+  CREATE TABLE IF NOT EXISTS ${catalog}.projects (
     id TEXT PRIMARY KEY, name TEXT NOT NULL
   ) STRICT;
+  CREATE TABLE IF NOT EXISTS ${catalog}.project_directories (
+    projectId TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+    bindingId TEXT NOT NULL UNIQUE, generation INTEGER NOT NULL, identity TEXT NOT NULL,
+    root TEXT NOT NULL, name TEXT NOT NULL, branch TEXT NOT NULL
+  ) STRICT;
   CREATE TABLE IF NOT EXISTS chats (
-    id TEXT PRIMARY KEY, title TEXT, projectId TEXT REFERENCES projects(id) ON DELETE SET NULL,
+    id TEXT PRIMARY KEY, title TEXT, projectId TEXT ${catalog === 'main' ? 'REFERENCES projects(id) ON DELETE SET NULL' : ''},
     pinned INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0, updatedAt INTEGER NOT NULL
   ) STRICT;
   CREATE TABLE IF NOT EXISTS chat_settings (

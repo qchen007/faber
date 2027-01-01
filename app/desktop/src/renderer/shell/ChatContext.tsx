@@ -14,7 +14,7 @@ import styles from './ChatContext.module.css'
 
 type Access = NonNullable<ChatPreferences['permission']>
 const permissions = {
-  read: { label: '仅可查看', title: '按需读取项目文件和附件，不修改文件或运行检查' },
+  read: { label: '仅可查看', title: '读取项目上下文、文件和附件，不修改文件或运行检查' },
   project: { label: '项目内修改', title: '可在项目内生成变更，运行检查和写回时需确认' },
   full: { label: '完全权限', title: '允许检查、应用已接受的变更和修改所选附件，无需逐项确认' },
 }
@@ -144,9 +144,9 @@ export function Directory({
   }
   return (
     <div className={styles.directory}>
-      {!binding?.authorized && (
+      {!binding && (
         <Button disabled={disabled} loading={busy} size="small" type="text" onClick={() => void update()}>
-          {binding ? '重新授权目录' : '绑定目录'}
+          绑定目录
         </Button>
       )}
       {binding && (
@@ -155,7 +155,7 @@ export function Directory({
           disabled={disabled || busy}
           menu={{
             items: [
-              { key: 'root', label: binding.root ?? binding.name, disabled: true },
+              { key: 'root', label: binding.root, disabled: true },
               {
                 key: 'change',
                 label: '更换目录',
@@ -190,7 +190,7 @@ export function Directory({
             size="small"
             aria-label="项目目录选项"
             className={styles.branch}
-            title={binding.root ?? binding.name}
+            title={binding.root}
             loading={busy}
           >
             {binding.branch !== '非 Git 目录' && <BranchesOutlined />}

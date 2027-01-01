@@ -29,8 +29,12 @@ export function createClient(bridge: AgentBridge) {
   return {
     panel: bridge.panel?.bind(bridge),
     async pickWorkspace(projectId: string) {
-      const ticket = await bridge.pickWorkspace?.(projectId)
-      return ticket ? request({ type: 'bindWorkspace', projectId, ticket }, 'board') : undefined
+      const result = await bridge.pickWorkspace?.(projectId)
+      if (!result) return
+      if (result.kind === 'error') throw new RequestError(result.code, result.message)
+      if (result.kind !== 'board' || result.binding?.projectId !== projectId)
+        throw new RequestError('PROTOCOL', '项目目录绑定失败。')
+      return result
     },
     unbindWorkspace: (bindingId: string, generation: number) =>
       request({ type: 'unbindWorkspace', bindingId, generation }, 'board'),

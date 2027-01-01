@@ -1,5 +1,5 @@
 import { workKey } from '../approvals/workspace-key'
-import type { RootGrant } from '@faber/runtime/domain'
+import type { BindDirectory } from '@faber/runtime/domain'
 import { ResourcePicker } from '../approvals/resource-picker'
 import { handlePrivate } from '../approvals/private'
 import { randomUUID } from 'node:crypto'
@@ -20,8 +20,8 @@ export function launchRuntime(models: ModelService, retain = false) {
   const resources = new ResourcePicker()
   const persistent =
     process.env.FABER_PERSIST_HISTORY === undefined ? retain : process.env.FABER_PERSIST_HISTORY === '1'
-  const database = persistent ? join(app.getPath('userData'), 'history.sqlite') : ':memory:'
-  const worker = utilityProcess.fork(join(import.meta.dirname, 'worker.js'), [database])
+  const file = join(app.getPath('userData'), 'history.sqlite')
+  const worker = utilityProcess.fork(join(import.meta.dirname, 'worker.js'), persistent ? [file] : [':memory:', file])
   const pending = new Map<string, (result: Response) => void>()
   const events = new RunEvents()
   let stopped = false
@@ -29,7 +29,7 @@ export function launchRuntime(models: ModelService, retain = false) {
     if (!stopped) worker.postMessage({ inference })
   }
   send(models.selection())
-  if (database !== ':memory:')
+  if (persistent)
     void workKey(app.getPath('userData'))
       .then((key) => {
         if (key && !stopped) worker.postMessage({ workKey: key })
@@ -73,11 +73,6 @@ export function launchRuntime(models: ModelService, retain = false) {
 
   return {
     resources,
-    offerWorkspace(projectId: string, root: RootGrant) {
-      const ticket = randomUUID()
-      worker.postMessage({ workspaceOffer: { projectId, ticket, root } })
-      return ticket
-    },
     progress: models.subscribe.bind(models),
     async configure(command: ModelCommand) {
       const result = await models.request(command)
@@ -86,7 +81,7 @@ export function launchRuntime(models: ModelService, retain = false) {
       return result
     },
     subscribe: events.subscribe.bind(events),
-    request(command: ProtocolCommand) {
+    request(command: ProtocolCommand | BindDirectory) {
       if (stopped) return unavailable
       const id = randomUUID()
       return new Promise<Response>((resolve) => {

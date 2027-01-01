@@ -27,6 +27,7 @@ export interface Executor {
   agent?(input: string, execution: AgentExecution): Promise<ExecutionResult>
   reconcile?(call: ActionRecord): ActionRecord
   readonly suggestions: readonly { name: string; description: string }[]
+  projectToolsEnabled?(): boolean
   currentModel?(choice: string): ModelRoute | undefined
   planContext?(input: string, candidates: Iterable<ContextTurn>, route: ModelRoute): ContextPlan | undefined
   execute(

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { selectRoot, listDirectory, previewFile } from '@builtin/tools/workspace/tree'
 import { panelRequest } from '@faber/protocol'
 
-test('目录浏览与预览使用相同的路径、授权和忽略规则', async () => {
+test('目录浏览与预览使用相同的路径、目录身份和忽略规则', async () => {
   const base = await mkdtemp(join(tmpdir(), 'faber-panel-'))
   onTestFinished(() => rm(base, { recursive: true, force: true }))
   const project = join(base, 'project')
@@ -32,7 +32,7 @@ test('目录浏览与预览使用相同的路径、授权和忽略规则', async
   ).toBe(false)
 })
 
-test('预览拒绝指向授权目录外的硬链接', async (ctx) => {
+test('预览拒绝指向项目目录外的硬链接', async (ctx) => {
   const base = await mkdtemp(join(tmpdir(), 'faber-preview-link-'))
   onTestFinished(() => rm(base, { recursive: true, force: true }))
   const project = join(base, 'project')

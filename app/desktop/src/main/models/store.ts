@@ -125,6 +125,7 @@ export class ModelsStore {
       routes: catalog.connections.flatMap(c => c.models.filter(m => usable(c, m)).map(m => ({
         ref: { id: m.id, connectionId: c.id, revision: c.revision, name: m.displayName },
         ...modelLimits(m),
+        projectOutputTokens: modelLimits(m, true).outputTokens,
         tools:c.protocol === 'chat' && m.capabilities.tools,
       }))),
     }

@@ -17,7 +17,13 @@ export class ModelService {
 
   readonly agent: AgentRequests
   constructor(private store: ModelsStore) {
-    this.agent = new AgentRequests(store)
+    this.agent = new AgentRequests(store, (runId, text) => this.publish(runId, text))
+  }
+
+  private publish(runId: string, text: string) {
+    if ((this.snapshots.get(runId) ?? '') === text) return
+    this.snapshots.set(runId, text)
+    for (const notify of this.listeners) notify({ runId, text })
   }
 
   selection(): InferenceReply {
@@ -68,8 +74,7 @@ export class ModelService {
       reply({ kind: 'delta', runId, chunk: text.slice(sent) })
       sent = text.length
       if (!streaming) return
-      this.snapshots.set(runId, text)
-      for (const notify of this.listeners) notify({ runId, text })
+      this.publish(runId, text)
     }
     try {
       const { connection, model } = this.store.resolve(ref)

@@ -1,7 +1,7 @@
 import { lstat, open, readdir, realpath } from 'node:fs/promises'
 import { basename, join, parse, resolve, dirname } from 'node:path'
 import { fingerprint, ActionError } from '@faber/actions'
-import type { RootGrant } from '@faber/runtime/domain'
+import type { WorkspaceRoot } from '@faber/runtime/domain'
 import ignore from 'ignore'
 
 export const fileLimit = 512 * 1024
@@ -23,7 +23,7 @@ export function safePath(path: string) {
   )
 }
 function reject(): never {
-  throw new ActionError('文件不可用、目录已变化或超出授权范围。')
+  throw new ActionError('文件不可用、目录已变化或超出项目范围。')
 }
 const absent = (e: unknown) => (e as NodeJS.ErrnoException)?.code === 'ENOENT'
 const statOrNull = async (path: string) =>
@@ -36,8 +36,15 @@ async function rootId(path: string) {
   if (!st?.isDirectory() || !st.ino || native(await realpath(path)) !== native(path)) reject()
   return fingerprint([native(path), st.dev, st.ino, st.birthtimeNs].join('|'))
 }
-export async function selectRoot(path: string): Promise<RootGrant> {
+export async function selectRoot(path: string): Promise<WorkspaceRoot> {
   const identity = await rootId(path)
+  return { path, name: basename(path), branch: await readBranch(path), identity }
+}
+export async function currentBranch(root: WorkspaceRoot) {
+  await verifyRoot(root)
+  return readBranch(root.path)
+}
+async function readBranch(path: string) {
   let branch = '非 Git 目录'
   const git = join(path, '.git')
   const st = await statOrNull(git)
@@ -52,9 +59,9 @@ export async function selectRoot(path: string): Promise<RootGrant> {
           .replace(/[\p{Cc}\p{Cf}]/gu, '')
           .slice(0, 120) || branch
   }
-  return { path, name: basename(path), branch, identity }
+  return branch
 }
-export async function verifyRoot(root: RootGrant) {
+export async function verifyRoot(root: WorkspaceRoot) {
   if ((await rootId(root.path)) !== root.identity) reject()
 }
 async function readBytes(path: string, limit: number) {
@@ -117,11 +124,11 @@ function ignored(filters: Rules[], relative: string) {
   return filters.some((r) => r.filter.ignores(relative.slice(r.base.length)))
 }
 // Recheck ancestors and ignore rules even for files not present in the original manifest.
-export async function disk(root: RootGrant, relative: string) {
+export async function disk(root: WorkspaceRoot, relative: string) {
   const {path}=await locate(root,relative,false)
   return readOrdinary(path)
 }
-async function locate(root:RootGrant, relative:string, directory:boolean) {
+async function locate(root:WorkspaceRoot, relative:string, directory:boolean) {
   await verifyRoot(root)
   if(directory&&!relative)return {path:root.path,rules:[] as Rules[]}
   if (!safePath(relative)) reject()
@@ -145,7 +152,7 @@ async function locate(root:RootGrant, relative:string, directory:boolean) {
 }
 
 // UI browsing is local only. Revalidate the root, ancestry and ignore rules on every request.
-export async function listDirectory(root:RootGrant,relative:string) {
+export async function listDirectory(root:WorkspaceRoot,relative:string) {
   const {path,rules}=await locate(root,relative,true)
   const base=relative?relative+'/':''
   rules.push(await rule(path,base))
@@ -160,7 +167,7 @@ export async function listDirectory(root:RootGrant,relative:string) {
   return files.sort((a,b)=>Number(b.directory)-Number(a.directory)||a.path.localeCompare(b.path))
 }
 
-export async function previewFile(root:RootGrant,relative:string) {
+export async function previewFile(root:WorkspaceRoot,relative:string) {
   const {path}=await locate(root,relative,false)
   const image=/\.(png|jpe?g|gif|webp)$/i.exec(relative)
   if(image){
@@ -180,7 +187,7 @@ export interface Tree {
   folders: Set<string>
   excluded: number
 }
-export async function capture(root: RootGrant, signal: AbortSignal): Promise<Tree> {
+export async function capture(root: WorkspaceRoot, signal: AbortSignal): Promise<Tree> {
   await verifyRoot(root)
   const files = new Map<string, string>(),
     identities = new Map<string, string>(),

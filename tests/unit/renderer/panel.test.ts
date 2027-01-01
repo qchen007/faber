@@ -1,4 +1,4 @@
-import { projectSteps } from '@desktop/renderer/shared/execution/projection'
+import { elapsed, projectSteps, summarize } from '@desktop/renderer/shared/execution/projection'
 import {
   initialLayout,
   navigateWeb,
@@ -62,22 +62,66 @@ test('解析文档相对路径、Windows 绝对路径和行列，拒绝解析到
   expect(webAddress('localhost:5173/orders')).toBe('http://localhost:5173/orders')
 })
 
-test('时间线聚合相邻阶段，保留审批边界和顺序', () => {
-  const step = (sequence: number, detail: string, turn = 1, approvalId?: string): RunEvent => ({
-    sequence,
-    runId: 'r',
-    status: 'running',
-    updatedAt: sequence,
-    progress: { phase: 'tools', controlVersion: 0, turn, tokens: 1, tools: 2, detail, approvalId },
-  })
-  const groups = projectSteps([
-    step(1, '搜索'),
-    step(2, '搜索'),
-    step(3, '读取'),
+const step = (sequence: number, detail: string, turn = 1, approvalId?: string): RunEvent => ({
+  sequence,
+  runId: 'r',
+  status: 'running',
+  updatedAt: sequence,
+  progress: { phase: 'tools', controlVersion: 0, turn, tokens: 1, tools: 2, detail, approvalId },
+})
+test('旧时间线只保留完成的操作，合并重复快照并保留审批与轮次边界', () => {
+  const steps = projectSteps([
+    step(1, '已完成 · 工作区 · search'),
+    step(2, '已完成 · 工作区 · search'),
+    step(3, '读取 README.md · 1–12'),
     step(4, '授权', 1, 'ask'),
-    step(5, '读取'),
-    step(6, '读取', 2),
+    step(5, '读取 README.md · 1–12'),
+    step(6, '读取 README.md · 1–12', 2),
+    step(7, '已完成 · 工作区 · read', 2),
+    step(8, '准备第 3 轮请求', 3),
+    step(9, '已核准 · 调用模型', 3),
+    step(10, '已整理证据', 3),
   ])
-  expect(groups.map((g) => g.records.map((r) => r.sequence))).toEqual([[1, 3], [4], [5], [6]])
-  expect(groups[1]?.title).toBe('权限审批')
+  expect(steps.map((s) => s.key)).toEqual([1, 3, 5, 6])
+  expect(summarize(steps).text).toBe('已阅读 README.md')
+})
+
+test('检查按当前候选和路径判断，旧检查不会替新版本背书', () => {
+  const check = (
+    key: number,
+    path: string,
+    result: 'passed' | 'failed',
+    changeId: string | null,
+  ): RunEvent => ({
+    ...step(key, '检查'),
+    activity: { kind: 'check', path, tests: 1, duration: 12, result, changeId },
+  })
+  const events: RunEvent[] = [
+    check(1, 'a.ts', 'passed', null),
+    {
+      ...step(2, '生成候选'),
+      activity: {
+        kind: 'change',
+        changeId: 'new',
+        reverse: false,
+        files: [{ path: 'a.ts', lines: { added: 1, removed: 1 } }],
+      },
+    },
+  ]
+  expect(summarize(projectSteps(events)).text).toContain('修改后未复测')
+  events.push(check(3, 'a.ts', 'failed', 'new'), check(4, 'b.ts', 'passed', 'new'))
+  expect(summarize(projectSteps(events)).failed?.key).toBe(3)
+  events.push(check(5, 'a.ts', 'passed', 'new'))
+  expect(summarize(projectSteps(events))).toEqual({ text: '拟修改 1 个文件 · 检查通过', failed: undefined })
+})
+
+test('没有真实步骤时不堆叠模型状态，耗时截至首次终态', () => {
+  const events: RunEvent[] = [
+    step(1, '等待执行'),
+    step(2, '处理工具请求'),
+    { ...step(3, '已生成回答'), status: 'completed', updatedAt: 8001 },
+    { ...step(4, '已核对'), status: 'completed', updatedAt: 90001 },
+  ]
+  expect(projectSteps(events)).toEqual([])
+  expect(elapsed(events)).toBe('8 秒')
 })

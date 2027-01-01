@@ -26,7 +26,7 @@ export class RuntimeHost {
 
   request(command: HostRequest): HostResult {
     switch (command.type) {
-      case 'bindWorkspace':
+      case 'bindDirectory':
       case 'unbindWorkspace':
       case 'listTasks':
       case 'readTask':
@@ -156,27 +156,29 @@ export class RuntimeHost {
       task = { taskId: crypto.randomUUID(), sessionId: command.sessionId, input: command.input, createdAt: Date.now() }
     }
     try {
-      if (command.type === 'start') {
-        const { options, requestId } = command
-        if (options?.mode === 'coding')
-          return startWork(this.store, this.manager, task, requestId, options, options)
-        // The session supplies the directory and model. Local commands and attachments have their own tools.
-        if (options?.mode !== 'agent' && !task.input.trimStart().startsWith('/')) {
-          const chat = this.store.chatState(task.sessionId)
-          const projectId = chat ? chat.projectId : options?.initialProjectId
-          const binding = projectId && this.store.work?.binding(projectId)
-          if (binding && binding.authorized && this.executor.agent) {
-            const preferences = chat?.preferences ?? options?.initialPreferences
-            const route = this.executor.currentModel?.(preferences?.model ?? 'default')
-            if (route?.tools)
-              return startWork(this.store, this.manager, task, requestId, options, {
-                bindingId: binding.bindingId, generation: binding.generation, modelId: route.ref.id,
-              })
-          }
+      const options = command.type === 'start' ? command.options : retryOptions
+      if (options?.mode === 'coding')
+        return startWork(this.store, this.manager, task, command.requestId, options, options)
+      // Local commands and explicitly selected attachments have their own execution paths.
+      if (options?.mode !== 'agent' && !task.input.trimStart().startsWith('/')) {
+        const chat = this.store.chatState(task.sessionId)
+        const projectId = chat ? chat.projectId : options?.initialProjectId
+        if (projectId) {
+          if (command.type === 'retry')
+            throw new UserError('会话现已关联项目，请重新发送消息以读取当前目录。')
+          const binding = this.store.work?.binding(projectId)
+          if (!binding) throw new UserError('项目未绑定目录，请在项目页绑定文件夹后再发送。')
+          if (!this.executor.agent) throw new UserError('项目 Agent 未启用，无法读取项目。')
+          const preferences = chat?.preferences ?? options?.initialPreferences
+          const route = this.executor.currentModel?.(preferences?.model ?? 'default')
+          if (!route) throw new UserError('请为项目选择可用的模型。')
+          return startWork(this.store, this.manager, task, command.requestId, options, {
+            bindingId: binding.bindingId, generation: binding.generation, modelId: route.ref.id,
+          })
         }
       }
       const entry = this.manager.enqueue(task, command.requestId, command.type, slot,
-        command.type === 'start' ? command.options : retryOptions)
+        options)
       return { kind: 'entry', entry }
     } catch (error) {
       if (error instanceof UserError) return { kind: 'error', code: 'CONFLICT', message: error.message }

@@ -1,3 +1,5 @@
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import { selectFolder, withDesktop } from './desktop'
 
@@ -86,5 +88,37 @@ test('定时任务可暂停、立即执行和查看记录，重启后保留计�
         .first()
         .waitFor()
     },
+  )
+})
+
+test('临时会话退出后仍能在项目面板直接读取绑定文件夹', async () => {
+  await withDesktop(
+    async (page, app) => {
+      await selectFolder(app, '永久目录')
+      await page.getByRole('button', { name: '新建项目', exact: true }).click()
+      await page.getByRole('heading', { name: '永久目录' }).waitFor()
+      const root = await app.evaluate(({ app }) => app.getPath('userData'))
+      await writeFile(join(root, '永久目录', 'README.md'), '# 已恢复的项目')
+      await page.getByRole('button', { name: '在项目中新建聊天' }).click()
+      await page.getByRole('textbox', { name: '聊天输入框' }).fill('/version')
+      await page.getByRole('button', { name: '发送', exact: true }).click()
+      await page
+        .getByRole('article')
+        .getByText(/Faber v/)
+        .waitFor()
+    },
+    async (page) => {
+      const result = await page.evaluate(() => window.agent.request({ type: 'workspace' }))
+      if (result.kind !== 'workspace') throw Error('工作区读取失败')
+      expect(result.workspace.chats).toHaveLength(0)
+      await page.getByRole('button', { name: '在 永久目录 中新建会话' }).click()
+      await page.getByRole('button', { name: '项目目录选项' }).waitFor()
+      await page.getByRole('button', { name: '打开工作面板' }).click()
+      const panel = page.getByRole('region', { name: '工作面板' })
+      await panel.getByRole('button', { name: /项目文件/ }).click()
+      await page.getByRole('region', { name: '文件树' }).getByText('README.md', { exact: true }).click()
+      await panel.getByRole('heading', { name: '已恢复的项目' }).waitFor()
+    },
+    false,
   )
 })

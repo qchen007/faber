@@ -1,35 +1,213 @@
-import type { RunEvent } from '@faber/sdk'
+import { type Entry, isActive, type RunEvent } from '@faber/sdk'
 
-const names = {
-  planning: '规划任务',
-  preparing: '准备输入',
-  generating: '模型请求',
-  classifying: '处理响应',
-  tools: '工具调用',
-  joining: '汇总结果',
-  verifying: '核对结果',
-  paused: '暂停',
-  closed: '完成',
-}
-type Group = {
-  key: number
+type Activity = NonNullable<RunEvent['activity']>
+type Progress = NonNullable<RunEvent['progress']>
+type Run = Entry['run']
+type FileRef = { path: string; line?: number; lines?: { added: number; removed: number } | null }
+type Item = {
+  kind: Activity['kind'] | 'action' | 'issue'
   title: string
-  turn: number
-  records: { sequence: number; detail: string }[]
+  files?: FileRef[]
+  note?: string
+  check?: Extract<Activity, { kind: 'check' }>
+  changeId?: string
+  tone?: 'success' | 'error'
+}
+export type Step = Item & { key: number }
+
+export const checkLabels = {
+  passed: '通过',
+  failed: '未通过',
+  unavailable: '未运行',
+  empty: '无有效测试',
+  timeout: '超时',
+  cancelled: '已取消',
 }
 
-// A run publishes a safe status snapshot, not tool arguments or model reasoning.
+function describe(a: Activity): Item {
+  const { kind } = a
+  switch (kind) {
+    case 'read':
+      return {
+        kind,
+        title: '读取',
+        files: [{ path: a.path, line: a.start }],
+        note: a.start === a.end ? `第 ${a.start} 行` : `第 ${a.start}–${a.end} 行`,
+      }
+    case 'change':
+      return { kind, title: a.reverse ? '生成反向差异' : '拟修改', files: a.files, changeId: a.changeId }
+    case 'check':
+      return {
+        kind,
+        title: '检查',
+        files: [{ path: a.path }],
+        check: a,
+        tone: a.result === 'passed' ? 'success' : 'error',
+        note: [checkLabels[a.result], a.tests && `${a.tests} 项`, duration(a.duration)]
+          .filter(Boolean)
+          .join(' · '),
+      }
+    case 'comparison': {
+      const conflicts = a.files.filter((f) => f.state === 'conflict' || f.state === 'unavailable')
+      return {
+        kind,
+        title: '核对磁盘',
+        files: conflicts.length ? conflicts : a.files,
+        note: conflicts.length ? `${conflicts.length} 个文件冲突或不可用` : '已核对',
+        tone: conflicts.length ? 'error' : undefined,
+      }
+    }
+    case 'diff':
+      return { kind, title: '查看差异', files: a.matches, note: `${a.count} 个文件` }
+    case 'list':
+    case 'search': {
+      const search = kind === 'search'
+      const title = search ? (a.target ? `搜索“${a.target}”` : '搜索项目') : `浏览 ${a.target || '项目目录'}`
+      const range = a.more || a.offset ? '本页 ' : ''
+      const note = `${range}${a.count} ${search ? '条匹配' : '个文件'}`
+      return { kind, title, note, files: search ? a.matches : undefined }
+    }
+  }
+}
+
+// Older journals have only public progress labels. Use completed actions, never gate requests as evidence.
+function fromProgress(p: Progress): Item | undefined {
+  const d = p.detail
+  if (p.approvalId || p.phase === 'closed') return
+  if (/^(调用未完成 · |审批被拒绝|操作不在允许范围|操作或授权范围已变化|无法执行 · )/.test(d))
+    return { kind: 'issue', title: d, tone: 'error' }
+  const read = /^读取 (.+) · (\d+)–(\d+)$/.exec(d)
+  if (read?.[1])
+    return describe({ kind: 'read', path: read[1], start: Number(read[2]), end: Number(read[3]) })
+  const check = /^检查 (.+) · (\w+)$/.exec(d)
+  if (check?.[1] && check[2] && Object.hasOwn(checkLabels, check[2])) {
+    const result = check[2] as keyof typeof checkLabels
+    return {
+      kind: 'check',
+      title: '检查',
+      files: [{ path: check[1] }],
+      note: checkLabels[result],
+      tone: result === 'passed' ? 'success' : 'error',
+    }
+  }
+  if (d.startsWith('生成候选 · ')) return { kind: 'change', title: d.replace('生成候选 · ', '拟修改 ') }
+  if (!d.startsWith('已完成 · ')) return
+  const action = d.slice('已完成 · '.length)
+  switch (action) {
+    case '工作区 · list':
+      return { kind: 'list', title: '浏览项目目录' }
+    case '工作区 · search':
+      return { kind: 'search', title: '搜索项目' }
+    case '工作区 · inspectDiff':
+      return { kind: 'diff', title: '查看差异' }
+    case '导出指定版本到新文件？':
+      return { kind: 'action', title: '已导出草稿' }
+    case '运行 JavaScript 语法检查？':
+      return { kind: 'action', title: '运行 JavaScript 语法检查' }
+  }
+  if (/^(使用资料 |写回 · |撤销 · |允许修改已选文件 )/.test(action))
+    return { kind: 'action', title: action.replace('允许修改已选文件', '已修改所选文件').replace(/？$/, '') }
+}
+
 export function projectSteps(events: RunEvent[]) {
-  const groups: Group[] = []
+  const steps: Step[] = []
+  let previous: Progress | undefined
   for (const e of events) {
     const p = e.progress
-    if (!p?.detail) continue
-    const title = p.approvalId ? '权限审批' : names[p.phase]
-    const last = groups.at(-1)
-    const record = { sequence: e.sequence, detail: p.detail }
-    if (last && last.title === title && last.turn === p.turn && !p.approvalId) {
-      if (last.records.at(-1)?.detail !== p.detail) last.records.push(record)
-    } else groups.push({ key: e.sequence, title, turn: p.turn, records: [record] })
+    if (!p) continue
+    if (p.approvalId) {
+      previous = undefined
+      continue
+    }
+    const item = e.activity ? describe(e.activity) : fromProgress(p)
+    if (!item) continue
+    const last = steps.at(-1)
+    // Repeated snapshots and the preflight comparison do not describe additional work.
+    if (
+      previous &&
+      previous.turn === p.turn &&
+      (previous.callId === p.callId || item.kind === 'read') &&
+      last?.kind === item.kind &&
+      last.title === item.title &&
+      last.note === item.note &&
+      JSON.stringify(last.files) === JSON.stringify(item.files) &&
+      item.kind !== 'check' &&
+      item.kind !== 'change'
+    )
+      continue
+    steps.push({ ...item, key: e.sequence })
+    previous = p
   }
-  return groups
+  return steps
+}
+
+export function duration(ms: number) {
+  if (ms < 1000) return `${Math.max(0, ms)} 毫秒`
+  const seconds = Math.round(ms / 1000)
+  return seconds < 60 ? `${seconds} 秒` : `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`
+}
+
+export function elapsed(events: RunEvent[]) {
+  const start = events[0]
+  const end = events.find((e) => !isActive(e.status))
+  if (start && end && end.updatedAt >= start.updatedAt) return duration(end.updatedAt - start.updatedAt)
+}
+
+export function summarize(steps: Step[]) {
+  const change = steps.findLast((s) => s.kind === 'change')
+  const checks = new Map<string, Step>()
+  for (const step of steps) {
+    if (
+      step.kind === 'check' &&
+      (!change || (step.key > change.key && (!step.check || step.check.changeId === change.changeId)))
+    )
+      checks.set(step.files?.[0]?.path ?? String(step.key), step)
+  }
+  const failed = [...checks.values()].find((s) => s.tone === 'error')
+  const paths = [
+    ...new Set(steps.flatMap((s) => (s.kind === 'read' && s.files ? s.files.map((f) => f.path) : []))),
+  ]
+  const names = paths.map((p) => p.split('/').at(-1))
+  const summary: string[] = []
+  if (change) summary.push(change.files ? `${change.title} ${change.files.length} 个文件` : change.title)
+  else if (paths.length) {
+    const short = paths.length <= 2 && new Set(names).size === names.length && names.join('').length <= 42
+    summary.push(short ? `已阅读 ${names.join(' 和 ')}` : `已阅读 ${paths.length} 个文件`)
+  } else {
+    const searches = steps.filter((s) => s.kind === 'search')
+    if (searches[0]) summary.push(searches.length === 1 ? searches[0].title : `已搜索 ${searches.length} 次`)
+    else if (steps.some((s) => s.kind === 'list')) summary.push('已浏览项目目录')
+  }
+  if (checks.size)
+    summary.push(failed ? `检查${failed.check ? checkLabels[failed.check.result] : failed.note}` : '检查通过')
+  else if (change && steps.some((s) => s.kind === 'check')) summary.push('修改后未复测')
+  const last = steps.at(-1)
+  if (!summary.length && last) {
+    const writes = steps.filter((s) => s.title.startsWith('写回 · ') || s.title.startsWith('撤销 · '))
+    const sources = steps.filter((s) => s.title.startsWith('使用资料 '))
+    if (writes.length)
+      summary.push(`${writes[0]?.title.startsWith('撤销') ? '已撤销' : '已写回'} ${writes.length} 个文件`)
+    else if (sources.length) summary.push(`已使用 ${sources.length} 段资料`)
+    else summary.push(steps.length === 1 ? last.title : `已执行 ${steps.length} 项操作`)
+  }
+  return { text: summary.join(' · '), failed }
+}
+
+export function currentAction(run: Run) {
+  const a = run.agent
+  if (!a || run.status === 'queued') return '等待执行'
+  if (a.phase === 'paused') return '已暂停'
+  if (a.approvalId) return a.detail.replace(/^等待审批 · /, '')
+  const title = a.detail.replace(/^(执行|已核准) · /, '').replace(/？$/, '')
+  if (a.spec.mode === 'export') return '正在导出草稿'
+  if (a.phase === 'verifying') return '正在核对结果'
+  if (a.phase === 'generating') return a.tools ? '正在分析结果' : '正在生成回复'
+  if (
+    /^(读取|浏览|搜索|生成候选修改|查看候选差异|核对目标文件|写回 · |撤销 · |在独立副本运行检查|运行 JavaScript)/.test(
+      title,
+    )
+  )
+    return `正在${title}`
+  if (!run.model) return '正在核对文件'
+  return a.tools ? '正在分析结果' : '正在准备回复'
 }

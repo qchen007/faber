@@ -112,14 +112,14 @@ function Split({ scope, children, projectId, binding, turns, slots }: Props) {
   const area = useRef<HTMLDivElement>(null)
   const bar = useRef<HTMLDivElement>(null)
   const moving = useRef('')
-  const { bindingId, generation, authorized, root } = binding ?? {}
+  const { bindingId, generation, root } = binding ?? {}
   const target = useMemo<PanelTarget | undefined>(
     () =>
       local ??
-      (authorized && bindingId && projectId && generation
+      (bindingId && projectId && generation
         ? { kind: 'project', bindingId, projectId, generation }
         : undefined),
-    [local, projectId, bindingId, generation, authorized],
+    [local, projectId, bindingId, generation],
   )
   const active = layout.tabs.find((t) => t.id === layout.active)
   const file = active?.item.kind === 'file' ? active.item : undefined
@@ -186,7 +186,7 @@ function Split({ scope, children, projectId, binding, turns, slots }: Props) {
         if (!target)
           return (
             <div className={styles.start}>
-              <b>尚未授权本地目录</b>
+              <b>尚未选择本地目录</b>
               <Button onClick={choose}>选择本地预览目录</Button>
               <p>仅允许本机预览，不会将文件交给模型。</p>
             </div>

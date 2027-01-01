@@ -1,23 +1,50 @@
 import { MoreOutlined } from '@ant-design/icons'
+import { createPatch } from '@faber/artifacts'
 import { type ChangeSet, type Entry, isActive, type Repository, type WorkOperation } from '@faber/sdk'
 import { App, Button, Dropdown, Select } from 'antd'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { checkLabels as results } from '../../../shared/execution/projection'
 import { ResourceText, usePanel } from '../../../shared/panel/context'
 import { Patch } from '../../../shared/panel/Views'
 import { client, explain } from '../../../state/client'
 import type { FollowUp } from '../../../state/submission'
 import styles from './Review.module.css'
 
-const results = {
-  passed: '通过',
-  failed: '未通过',
-  unavailable: '未运行',
-  empty: '无有效测试',
-  timeout: '超时',
-  cancelled: '已取消',
-}
 const decisions = { pending: '待审查', accepted: '已接受', returned: '已退回', discarded: '已丢弃' }
 const states = { base: '与基线一致', candidate: '与候选一致', conflict: '存在冲突', unavailable: '无法访问' }
+
+function ChangePreview({ file }: { file: ChangeSet['files'][number] }) {
+  const lines = useMemo(() => {
+    const patch = createPatch(file.path, file.before ?? '', file.after ?? '', '', '', {
+      context: 0,
+      timeout: 35,
+      maxEditLength: 3000,
+    })
+    return (
+      patch
+        ?.split('\n')
+        .slice(4)
+        .filter((line) => /^[+-]/.test(line)) ?? []
+    )
+  }, [file])
+  const added = lines.filter((line) => line.startsWith('+')).length
+  if (!lines.length) return <small>{file.path}</small>
+  return (
+    <details className={styles.preview} open={lines.length <= 4}>
+      <summary>
+        {file.path} <span>+{added}</span> <span>−{lines.length - added}</span>
+      </summary>
+      <pre>
+        {lines.slice(0, 6).map((line, i) => (
+          <span key={i + line.slice(0, 4)} data-change={line[0]}>
+            {line.length > 180 ? `${line.slice(0, 180)}…` : line}
+          </span>
+        ))}
+      </pre>
+      {lines.length > 6 && <small>另有 {lines.length - 6} 行，请查看完整变更</small>}
+    </details>
+  )
+}
 const receipts: Record<string, string> = {
   succeeded: '已写入',
   unknown: '待核对',
@@ -45,7 +72,8 @@ type Props = {
 type Data = Awaited<ReturnType<typeof client.readTask>>
 export interface Review {
   taskId?: string
-  pick(id: string): void
+  checks?: Data['detail']['checks']
+  pick(id: string, changeId?: string): void
   card?: React.ReactNode
   loading?: boolean
   slots?: Record<string, { title: string; view: React.ReactNode }>
@@ -56,13 +84,7 @@ export interface Review {
 export function useReview({ turns, binding, readOnly, persistent, refresh, onContinue }: Props): Review {
   const { message, modal } = App.useApp()
   const [selection, select] = useState<{ taskId: string; latest?: string }>()
-  const coding = turns.filter(({ run }) => {
-    const spec = run.agent?.spec
-    return (
-      spec?.mode === 'coding' &&
-      (spec.intent !== 'auto' || spec.purpose !== 'work' || run.status !== 'completed' || !!run.agent?.tools)
-    )
-  })
+  const coding = turns.filter(({ run }) => run.agent?.spec.mode === 'coding')
   const latestRun = coding.at(-1)?.run.runId
   const selected =
     selection && selection.latest === latestRun
@@ -70,11 +92,14 @@ export function useReview({ turns, binding, readOnly, persistent, refresh, onCon
       : undefined
   const entry = selected ?? coding.at(-1)
   const taskId = entry?.task.taskId
-  const pick = (taskId: string) => select({ taskId, latest: latestRun })
   const [revision, reload] = useState(0)
   const [snapshot, setData] = useState<Data>()
   const [error, setError] = useState('')
   const [version, choose] = useState<{ taskId: string; id: string }>()
+  const pick = (taskId: string, changeId?: string) => {
+    select({ taskId, latest: latestRun })
+    choose(changeId ? { taskId, id: changeId } : undefined)
+  }
   const [change, setChange] = useState<ChangeSet>()
   const [busy, setBusy] = useState(false)
   const running = entry && isActive(entry.run.status)
@@ -155,7 +180,7 @@ export function useReview({ turns, binding, readOnly, persistent, refresh, onCon
   const spec = entry.run.agent.spec
   const { detail } = data
   const { versions, decision, comparison } = detail
-  const bound = binding?.authorized && binding.bindingId === spec.bindingId
+  const bound = binding?.bindingId === spec.bindingId && binding.generation === spec.generation
   const latest = shown === current?.changeId
   const writes = detail.receipts.filter((r) => r.changeId === current?.changeId)
   const unknown = writes.some((x) => ['unknown', 'dispatchCommitted'].includes(x.state))
@@ -210,7 +235,8 @@ export function useReview({ turns, binding, readOnly, persistent, refresh, onCon
         client.runWork({ ...target, type, changeId: current.changeId, requestId: crypto.randomUUID() }),
       )
   }
-  const latestCheck = checks.at(-1)
+  const latestResults = new Map(checks.map((check) => [check.command, check]))
+  const latestCheck = [...latestResults.values()].find((check) => check.result !== 'passed') ?? checks.at(-1)
 
   const checkpoint: Checkpoint | undefined =
     canReview &&
@@ -235,7 +261,7 @@ export function useReview({ turns, binding, readOnly, persistent, refresh, onCon
         change && change.changeId === shown ? (
           <>
             <p className={styles.muted}>
-              {latestCheck ? `最近检查 · ${results[latestCheck.result]}` : '此版本未运行检查'} · 相对任务基线
+              {latestCheck ? `检查结果 · ${results[latestCheck.result]}` : '此版本未运行检查'} · 相对任务基线
             </p>
             {change.files.map((file) => (
               <Patch
@@ -373,8 +399,8 @@ export function useReview({ turns, binding, readOnly, persistent, refresh, onCon
     return common
   const suggest = decision !== 'accepted' && !!checkpoint?.changeId && run.runId === turns.at(-1)?.run.runId
   const card = (
-    <div className={styles.card}>
-      {!bound && <small>原目录未授权或绑定已变更。请在原项目重新授权。</small>}
+    <div className={current ? styles.card : styles.links}>
+      {!bound && <small>目录绑定已变更。请在当前项目中创建新任务。</small>}
       {current && (
         <div className={styles.summary}>
           <strong>
@@ -383,6 +409,14 @@ export function useReview({ turns, binding, readOnly, persistent, refresh, onCon
           <span>{current.paths.length} 个文件</span>
           <span>{state}</span>
           {!persistent && <small>当前仅预览。在设置 → 通用中启用本机保留，重启后新建任务即可写回。</small>}
+        </div>
+      )}
+      {current && latest && change?.changeId === current.changeId && decision === 'pending' && !running && (
+        <div>
+          {change.files.slice(0, 3).map((file) => (
+            <ChangePreview key={change.changeId + file.path} file={file} />
+          ))}
+          {change.files.length > 3 && <small>另有 {change.files.length - 3} 个文件</small>}
         </div>
       )}
       <ReviewLinks
@@ -464,6 +498,7 @@ export function useReview({ turns, binding, readOnly, persistent, refresh, onCon
   )
   return {
     ...common,
+    checks: detail.checks,
     slots,
     card,
     checkpoint,

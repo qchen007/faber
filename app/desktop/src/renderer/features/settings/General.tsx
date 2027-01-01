@@ -78,7 +78,7 @@ export function General({ persistent, enterToSend, onChange, retain, onRetain }:
                 modal.confirm({
                   title: '下次启动后保留工作记录？',
                   content:
-                    '聊天、任务输入输出、项目与操作摘要会以明文保留在 history.sqlite，候选文件、源码证据和检查日志使用系统保护的密钥加密。不会自动清理，关闭开关会保留已有数据库。',
+                    '聊天、任务输入输出与操作摘要会以明文保留在 history.sqlite，候选文件、源码证据和检查日志使用系统保护的密钥加密。不会自动清理，关闭开关会保留已有数据库。',
                   okText: '保留记录',
                   cancelText: '取消',
                   onOk: () => onRetain(true),
@@ -90,7 +90,9 @@ export function General({ persistent, enterToSend, onChange, retain, onRetain }:
             <LaptopOutlined aria-hidden />
             <div>
               <strong>本机偏好</strong>
-              <small>发送偏好、外观及背景图片副本保存在本机，退出临时会话后仍会保留。</small>
+              <small>
+                项目名称、绑定目录路径和身份、发送偏好、外观及背景图片副本保存在本机，退出临时会话后仍会保留。
+              </small>
             </div>
           </div>
         </div>

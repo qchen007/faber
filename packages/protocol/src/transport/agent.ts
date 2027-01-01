@@ -78,7 +78,7 @@ export type Response = z.infer<typeof response>
 export const responseEnvelope = z.strictObject({ id: z.uuid(), result: response })
 export interface AgentBridge {
   panel?(request:PanelRequest):Promise<PanelResponse>
-  pickWorkspace?(projectId: string): Promise<string | null>
+  pickWorkspace?(projectId: string): Promise<Response | null>
   verifyCitation?(params: z.infer<typeof citationRequest>): Promise<string>
   selectSources?(sessionId: string): Promise<z.infer<typeof pickedSources>>
   openLink?(url: string): Promise<void>

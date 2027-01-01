@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { fingerprint, ActionError } from '@faber/actions'
-import type { ChangeSet, ChangeFile, RootGrant } from '@faber/runtime/domain'
+import type { ChangeSet, ChangeFile, WorkspaceRoot } from '@faber/runtime/domain'
 import { disk, fileLimit, parentOf, safePath, treeDigest, type Tree } from './tree'
 
 const text = z
@@ -46,7 +46,7 @@ export class Candidate {
   readonly files: Map<string, string>
   private reads = new Map<string, { digest: string; chunks: string[] }>()
   constructor(
-    readonly root: RootGrant,
+    readonly root: WorkspaceRoot,
     private base: Tree,
     public current?: ChangeSet,
   ) {

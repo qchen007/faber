@@ -318,13 +318,16 @@ export class RunManager {
     let result: Run
     let initial: Revision | undefined
     try {
+      const route = run.agent && running.model ? this.executor.currentModel?.(running.model.id) : undefined
       const output = run.agent
         ? await this.executor.agent!(task.input, {
             run: running,
             prompt,
             signal: controller.signal,
             revision,
-            outputTokens: running.model && this.executor.currentModel?.(running.model.id)?.outputTokens,
+            outputTokens: run.agent.spec.mode === 'coding'
+              ? route?.projectOutputTokens ?? route?.outputTokens
+              : route?.outputTokens,
             controlVersion: () => this.store.find(run.runId)?.run.agent?.controlVersion ?? -1,
             ready: () => this.ready(run.runId, controller.signal),
             report: (progress, record) => this.report(run.runId, progress, record),

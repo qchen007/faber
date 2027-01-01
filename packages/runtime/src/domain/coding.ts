@@ -10,16 +10,20 @@ export const repository = z.strictObject({
   generation: version,
   name: path,
   branch: z.string().max(256),
-  root: z.string().optional(),
-  authorized: z.boolean(),
+  root: z.string().min(1),
+  identity: hash,
 })
 export type Repository = z.infer<typeof repository>
-export interface RootGrant {
-  path: string
-  identity: string
-  branch: string
-  name: string
-}
+export const workspaceRoot = z.strictObject({
+  path: z.string().min(1),
+  identity: hash,
+  branch: repository.shape.branch,
+  name: path,
+})
+export type WorkspaceRoot = z.infer<typeof workspaceRoot>
+// Only the native folder picker can send this command to the worker.
+export const bindDirectory = z.strictObject({ type: z.literal('bindDirectory'), projectId: id, root: workspaceRoot })
+export type BindDirectory = z.infer<typeof bindDirectory>
 export const codingOptions = z.strictObject({
   mode: z.literal('coding'),
   bindingId: id,
@@ -38,7 +42,6 @@ export const codingSpec = codingOptions.extend({
 export type CodingSpec = z.infer<typeof codingSpec>
 const expected = { requestId: id, taskId: id, fromRunId: id, changeId: id.nullable() }
 export const workCommands = [
-  z.strictObject({ type: z.literal('bindWorkspace'), projectId: id, ticket: id }),
   z.strictObject({ type: z.literal('unbindWorkspace'), bindingId: id, generation: version }),
   z.strictObject({ type: z.literal('listTasks'), projectId: id, bindingOnly: z.literal(true).optional() }),
   z.strictObject({ type: z.literal('readTask'), taskId: id }),
@@ -105,9 +108,32 @@ const comparison = z.strictObject({
   text: z.string().nullable(),
 })
 export type Comparison = z.infer<typeof comparison>
+const lines = z.strictObject({ added: z.int().nonnegative(), removed: z.int().nonnegative() })
+const lookup = z.strictObject({
+  kind: z.enum(['list', 'search', 'diff']),
+  target: z.string().max(96),
+  count: z.int().nonnegative(),
+  offset: z.int().nonnegative(),
+  more: z.boolean(),
+  matches: z.array(z.strictObject({ path, line: version.optional() })).max(3),
+})
+// Only bounded metadata is returned on event replay. Source, patch and log bodies stay in work_steps.
+export const workActivity = z.discriminatedUnion('kind', [
+  lookup,
+  source.pick({ path: true, start: true, end: true }).extend({ kind: z.literal('read') }),
+  checkReport.pick({ result: true, tests: true, duration: true, changeId: true }).extend({
+    kind: z.literal('check'), path, index: z.int().nonnegative().optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('change'), changeId: id, reverse: z.boolean(),
+    files: z.array(z.strictObject({ path, lines: lines.nullable() })).max(24),
+  }),
+  z.strictObject({ kind: z.literal('comparison'), files: z.array(comparison.omit({ text: true })).max(24) }),
+])
+export type WorkActivity = z.infer<typeof workActivity>
 export const workStep = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('change'), change: changeSet }),
-  z.strictObject({ kind: z.literal('check'), check: checkReport }),
+  z.strictObject({ kind: z.literal('change'), change: changeSet, stats: z.array(lines.nullable()).max(24).optional() }),
+  z.strictObject({ kind: z.literal('check'), check: checkReport, index: z.int().nonnegative().optional() }),
   z.strictObject({ kind: z.literal('source'), source }),
   z.strictObject({ kind: z.literal('comparison'), items: z.array(comparison) }),
   z.strictObject({
@@ -118,8 +144,34 @@ export const workStep = z.discriminatedUnion('kind', [
     tools: z.int().nonnegative(),
     tokens: z.int().nonnegative(),
   }),
+  lookup,
 ])
 export type WorkStep = z.infer<typeof workStep>
+
+export function projectActivity(step: WorkStep): WorkActivity | undefined {
+  switch (step.kind) {
+    case 'checkpoint': return
+    case 'source': {
+      const { path, start, end } = step.source
+      return { kind: 'read', path, start, end }
+    }
+    case 'check': {
+      const { result, tests, duration, changeId, command } = step.check
+      const path = command.replace(/^(QuickJS test |vitest run )/, '')
+      return { kind: 'check', path, result, tests, duration, changeId, index: step.index }
+    }
+    case 'change': {
+      const { changeId, reverse, files } = step.change
+      return {
+        kind: 'change', changeId, reverse,
+        files: files.map(({ path }, i) => ({ path, lines: step.stats?.[i] ?? null })),
+      }
+    }
+    case 'comparison':
+      return { kind: 'comparison', files: step.items.map(({ path, state }) => ({ path, state })) }
+    default: return step
+  }
+}
 export const decision = z.enum(['pending', 'accepted', 'returned', 'discarded'])
 export const workDetail = z.strictObject({
   versions: z.array(
@@ -137,11 +189,10 @@ export const workDetail = z.strictObject({
 })
 export type WorkDetail = z.infer<typeof workDetail>
 export interface WorkStore {
-  offer(projectId: string, ticket: string, root: RootGrant): void
-  bind(projectId: string, ticket: string): Repository
+  bind(projectId: string, root: WorkspaceRoot): Repository
   unbind(bindingId: string, generation: number): void
   binding(projectId: string): Repository | undefined
-  root(options: Pick<CodingOptions, 'bindingId' | 'generation'>): RootGrant
+  root(options: Pick<CodingOptions, 'bindingId' | 'generation'>): WorkspaceRoot
   project(bindingId: string): string
   tasks(projectId: string): string[]
   runs(taskId: string): string[]

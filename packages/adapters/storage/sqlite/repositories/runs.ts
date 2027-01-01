@@ -39,15 +39,17 @@ export class SqliteRunStore implements RunStore {
   readonly persistent: boolean
   readonly work: WorkRepository
 
-  constructor(file = ':memory:') {
+  constructor(file = ':memory:', projectFile?: string) {
     this.persistent = file !== ':memory:'
     this.db = new DatabaseSync(file)
-    this.work = new WorkRepository(this.db, !this.persistent)
+    const attached = !this.persistent && !!projectFile
+    if (attached) this.db.prepare('ATTACH DATABASE ? AS catalog').run(projectFile)
+    this.work = new WorkRepository(this.db, !this.persistent, attached)
     this.db.exec(initialSchema)
     this.db.exec(revisionSchema)
     this.transaction(() => {
       migrateDocuments(this.db)
-      this.db.exec(workSchema + workspaceSchema + agentSchema)
+      this.db.exec(workSchema + workspaceSchema(attached ? 'catalog' : 'main') + agentSchema)
       if (!this.db.prepare('PRAGMA table_info(chat_settings)').all().some(column => column.name === 'contextStartRunId'))
         this.db.exec('ALTER TABLE chat_settings ADD COLUMN contextStartRunId TEXT')
       // The prior worker may have terminated between cancellation and a late external receipt.
@@ -120,7 +122,7 @@ export class SqliteRunStore implements RunStore {
     const rows = this.db.prepare(`SELECT t.input, r.runId, r.text, w.bindingId, json_extract(a.snapshot,'$.spec.feedback') feedback
       FROM tasks t JOIN chats c ON c.id=t.sessionId JOIN runs r USING(taskId)
       JOIN run_models m USING(runId) LEFT JOIN agent_runs a USING(runId) LEFT JOIN work_runs w USING(runId)
-      LEFT JOIN workspace_bindings b ON b.bindingId=w.bindingId AND b.active=1 AND b.projectId=c.projectId
+      LEFT JOIN project_directories b ON b.bindingId=w.bindingId AND b.projectId=c.projectId
       WHERE t.sessionId=? AND (t.rowid>? OR (w.purpose='continue' AND r.rowid>?))
         AND substr(t.input,1,1)<>'/' AND r.status='completed' AND length(r.text)>0
         AND (((a.runId IS NULL OR (json_extract(a.snapshot,'$.spec.deliverable')='answer'
@@ -241,6 +243,6 @@ export class SqliteRunStore implements RunStore {
   }
 
   events(runId: string, after: number) {
-    return readEvents(this.db, runId, after)
+    return readEvents(this.db, runId, after, this.work)
   }
 }

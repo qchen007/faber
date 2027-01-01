@@ -34,7 +34,7 @@ async function setup() {
 test('W1 公开协议不能提供根路径、批准或写入内容', () => {
   const id = crypto.randomUUID()
   for (const cmd of [
-    { type: 'bindWorkspace', projectId: id, ticket: id, path: 'a' },
+    { type: 'bindDirectory', projectId: id, root: { path: process.cwd(), name: 'a', identity: 'a'.repeat(64), branch: 'main' } },
     { type: 'applyChangeSet', changeId: id, taskId: id, requestId: id, fromRunId: id, approved: true },
     {
       type: 'start',

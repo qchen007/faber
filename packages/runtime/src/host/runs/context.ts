@@ -64,6 +64,8 @@ export function preparePrompt(
     })
     return { model, context, history }
   }
+  if (coding && executor.projectToolsEnabled?.() === false)
+    throw new UserError('项目工具已停用，无法读取项目。请启用项目工具后再发送。')
   if (!executor.currentModel) return { history: [] }
   if (previous) throw new UserError('原任务没有绑定模型，请重新发送。')
   const route = executor.currentModel(coding?.modelId ?? prefs.model)
@@ -79,7 +81,8 @@ export function preparePrompt(
     }
   }
   const text = coding ? [input, coding.acceptance, coding.feedback].filter(Boolean).join('\n') : input
-  const plan = executor.planContext?.(text, candidates(), route)
+  const limits = coding && route.projectOutputTokens ? { ...route, outputTokens: route.projectOutputTokens } : route
+  const plan = executor.planContext?.(text, candidates(), limits)
   if (!plan) throw new UserError('当前输入和预留输出超过上下文预算，请缩短输入或调整模型设置。')
   return {
     model: route.ref,

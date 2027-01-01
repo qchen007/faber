@@ -74,6 +74,8 @@ export function applyChange(db: DatabaseSync, change: WorkspaceChange) {
       return
     }
     case 'removeProject':
+      // SQLite foreign keys cannot span the temporary chat DB and the project catalog.
+      db.prepare('UPDATE chats SET projectId=NULL WHERE projectId=?').run(change.id)
       db.prepare('DELETE FROM projects WHERE id=?').run(change.id)
       return
     case 'createChat':

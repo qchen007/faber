@@ -13,7 +13,10 @@ type Prepared = ReturnType<typeof prepareRequest> & {
 export class AgentRequests {
   private pending = new Map<string, Prepared>()
   private active = new Map<string, AbortController>()
-  constructor(private store: Pick<ModelsStore, 'resolve' | 'key'>) {}
+  constructor(
+    private store: Pick<ModelsStore, 'resolve' | 'key'>,
+    private progress?: (runId: string, text: string) => void,
+  ) {}
 
   prepare(runId: string, ref: ModelRef, input: ChatInput) {
     const { model, connection } = this.store.resolve(ref)
@@ -42,7 +45,13 @@ export class AgentRequests {
       ctrl.signal.throwIfAborted()
       this.store.resolve(item.ref)
       if (Date.now() >= Math.min(item.expiresAt, permit.expiresAt)) throw new Error('模型请求已过期。')
-      return await sendAgent(item, ctrl.signal, key)
+      const reply = await sendAgent(item, ctrl.signal, key)
+      // Only the public, short message accompanying a tool call. Never stream arguments or reasoning.
+      if (reply.calls.length && !ctrl.signal.aborted) {
+        const text = reply.text.trim()
+        this.progress?.(runId, /^[^<>{}`\p{Cc}\p{Cf}]{1,180}$/u.test(text) ? text : '')
+      }
+      return reply
     } finally {
       this.active.delete(runId)
     }

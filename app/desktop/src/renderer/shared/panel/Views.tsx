@@ -210,6 +210,9 @@ function LogEntry({ entry }: { entry: Entry }) {
     <div>
       <strong>
         {new Date(run.updatedAt).toLocaleTimeString()} · {run.status}
+        {run.agent &&
+          !!run.agent.turn &&
+          ` · 第 ${run.agent.turn} 轮 · ${run.agent.tools} 次工具请求 · ${run.agent.tokens} Token`}
       </strong>
       <pre>
         <ResourceText text={lines.join('\n') || run.text || '尚无输出'} />

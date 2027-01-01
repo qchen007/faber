@@ -21,7 +21,7 @@ export function headers(protocol: ConnectionFields['protocol'], key?: string) {
 
 export type ModelPrompt = string | { input: string; history: { user: string; assistant: string }[] }
 
-export function generationRequest(connection: ConnectionFields, model: ModelDefinition, prompt: ModelPrompt) {
+export function generationRequest(connection: ConnectionFields, model: ModelDefinition, prompt: ModelPrompt, project = false) {
   const message = parameterError(connection, model)
   if (message) throw new ProviderError(message)
   const { protocol, providerId } = connection
@@ -33,7 +33,7 @@ export function generationRequest(connection: ConnectionFields, model: ModelDefi
     { role: 'user', content: user }, { role: 'assistant', content: assistant },
   ])
   messages.push({ role: 'user', content: input })
-  const { outputTokens } = modelLimits(model)
+  const { outputTokens } = modelLimits(model, project)
   const sampling = { temperature: p.temperature, top_p: p.topP }
   const penalties = { frequency_penalty: p.frequencyPenalty, presence_penalty: p.presencePenalty }
   const base = { model: modelId, stream, ...sampling }

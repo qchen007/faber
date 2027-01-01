@@ -1,5 +1,6 @@
 import type {
   WorkCommand,
+  BindDirectory,
   Repository,
   WorkDetail,
   ChangeSet,
@@ -19,6 +20,7 @@ export type Submission =
 export type HostRequest =
   | Submission
   | WorkCommand
+  | BindDirectory
   | { type: 'exportRevision'; requestId: string; artifactId: string; revisionId: string }
   | { type: 'pause' | 'resume'; requestId: string; runId: string; expectedControlVersion: number }
   | { type: 'reconcileCall'; requestId: string; runId: string; callId: string }

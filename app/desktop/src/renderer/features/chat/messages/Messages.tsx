@@ -64,6 +64,14 @@ export function Messages({
         ref={list}
         role="log"
         aria-label="消息记录"
+        onClickCapture={({ target, currentTarget: node }) => {
+          // Expanding a step is a reading action. Keep its heading anchored during the resize.
+          if (!(target instanceof Element) || !target.closest('summary,[data-expand]')) return
+          setFollowing(false)
+          requestAnimationFrame(() =>
+            setFollowing(node.scrollHeight - node.clientHeight - node.scrollTop < 48),
+          )
+        }}
         onScroll={({ currentTarget: node }) => {
           setFollowing(node.scrollHeight - node.clientHeight - node.scrollTop < 48)
         }}
@@ -95,14 +103,20 @@ export function Messages({
                   · {task.input}
                 </small>
               )}
-              {run.agent &&
-                !(
-                  coding?.intent === 'auto' &&
-                  coding.purpose === 'work' &&
-                  !run.agent.tools &&
-                  run.status === 'completed'
-                ) && <AgentTimeline key={run.runId} run={run} />}
-              {run.model && (run.status === 'completed' || (isActive(run.status) && progress[run.runId])) ? (
+              {run.agent && isActive(run.status) && progress[run.runId] && (
+                <p className={styles.update}>{progress[run.runId]}</p>
+              )}
+              {run.agent && (
+                <AgentTimeline
+                  key={run.runId}
+                  run={run}
+                  onCancel={controls.onCancel}
+                  onChange={review.pick}
+                  checks={review.taskId === task.taskId ? review.checks : undefined}
+                />
+              )}
+              {run.model &&
+              (run.status === 'completed' || (!run.agent && isActive(run.status) && progress[run.runId])) ? (
                 <Markdown
                   streaming={isActive(run.status)}
                   text={run.status === 'completed' ? run.text : (progress[run.runId] ?? '')}
@@ -125,12 +139,12 @@ export function Messages({
                 latest.get(task.taskId) === run.runId &&
                 (review.taskId === task.taskId ? (
                   review.card
-                ) : coding.intent !== 'auto' || run.agent?.tools || coding.purpose !== 'work' ? (
+                ) : (
                   <Button size="small" onClick={() => review.pick(task.taskId)}>
                     查看任务详情
                   </Button>
-                ) : null)}
-              <RunControls entry={entry} {...controls} />
+                ))}
+              {(!run.agent || !isActive(run.status)) && <RunControls entry={entry} {...controls} />}
               {!run.agent && run.model && onResend && !isActive(run.status) && run.status !== 'completed' && (
                 <Button
                   size="small"

@@ -4,6 +4,7 @@ import {
   type StartOptions,
   type Task,
   type WorkCommand,
+  type BindDirectory,
   type CodingSpec,
 } from '../domain'
 import type { RunStore } from '../ports/run-store'
@@ -52,7 +53,7 @@ export function startWork(
   }
 }
 
-export function workRequest(store: RunStore, manager: RunManager, cmd: WorkCommand): HostResult {
+export function workRequest(store: RunStore, manager: RunManager, cmd: WorkCommand | BindDirectory): HostResult {
   const work = available(store)
   const board = (id: string, bindingOnly = false): HostResult => ({
     kind: 'board',
@@ -62,9 +63,8 @@ export function workRequest(store: RunStore, manager: RunManager, cmd: WorkComma
   switch (cmd.type) {
     case 'listTasks':
       return board(cmd.projectId, cmd.bindingOnly)
-    case 'bindWorkspace':
-      work.bind(cmd.projectId, cmd.ticket)
-      return board(cmd.projectId)
+    case 'bindDirectory':
+      return { kind: 'board', binding: work.bind(cmd.projectId, cmd.root), entries: [] }
     case 'unbindWorkspace': {
       const id = work.project(cmd.bindingId)
       work.unbind(cmd.bindingId, cmd.generation)
