@@ -16,12 +16,10 @@ const unavailable = {
   message: '运行进程不可用，请重新启动 Faber。',
 } as const
 
-export function launchRuntime(models: ModelService, retain = false) {
+export function launchRuntime(models: ModelService) {
   const resources = new ResourcePicker()
-  const persistent =
-    process.env.FABER_PERSIST_HISTORY === undefined ? retain : process.env.FABER_PERSIST_HISTORY === '1'
   const file = join(app.getPath('userData'), 'history.sqlite')
-  const worker = utilityProcess.fork(join(import.meta.dirname, 'worker.js'), persistent ? [file] : [':memory:', file])
+  const worker = utilityProcess.fork(join(import.meta.dirname, 'worker.js'), [file])
   const pending = new Map<string, (result: Response) => void>()
   const events = new RunEvents()
   let stopped = false
@@ -29,12 +27,13 @@ export function launchRuntime(models: ModelService, retain = false) {
     if (!stopped) worker.postMessage({ inference })
   }
   send(models.selection())
-  if (persistent)
-    void workKey(app.getPath('userData'))
-      .then((key) => {
-        if (key && !stopped) worker.postMessage({ workKey: key })
-      })
-      .catch(() => {})
+  void workKey(app.getPath('userData'))
+    .then((key) => {
+      if (!stopped) worker.postMessage(key ? { workKey: key } : { keyUnavailable: true })
+    })
+    .catch(() => {
+      if (!stopped) worker.postMessage({ keyUnavailable: true })
+    })
 
   worker.on('message', (data) => {
     if (data?.privateRequest) {

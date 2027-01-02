@@ -14,8 +14,8 @@ import {
 } from 'node:fs'
 import { ActionGate } from '@faber/actions'
 import { capture, disk, safePath, selectRoot } from '@builtin/tools/workspace/tree'
-import { Candidate } from '@builtin/tools/workspace/candidate'
-import { applySet, reverse } from '@builtin/tools/workspace/write-set'
+import { WorkspaceFiles } from '@builtin/tools/workspace/files'
+import { applySet, compare } from '@builtin/tools/workspace/write-set'
 import { protocolCommand } from '@faber/protocol'
 
 async function setup() {
@@ -28,13 +28,17 @@ async function setup() {
   write('b.ts', 'const y=2')
   const root = await selectRoot(path)
   const signal = new AbortController().signal
-  const tree = async () => new Candidate(root, await capture(root, signal))
+  const tree = async () => new WorkspaceFiles(root, await capture(root, signal))
   return { root, tree, signal, path, write }
 }
 test('W1 公开协议不能提供根路径、批准或写入内容', () => {
   const id = crypto.randomUUID()
   for (const cmd of [
-    { type: 'bindDirectory', projectId: id, root: { path: process.cwd(), name: 'a', identity: 'a'.repeat(64), branch: 'main' } },
+    {
+      type: 'bindDirectory',
+      projectId: id,
+      root: { path: process.cwd(), name: 'a', identity: 'a'.repeat(64), branch: 'main' },
+    },
     { type: 'applyChangeSet', changeId: id, taskId: id, requestId: id, fromRunId: id, approved: true },
     {
       type: 'start',
@@ -104,23 +108,22 @@ test('W1/W2 排除目录联接与存在多个硬链接的文件', async (ctx) =>
   for (const p of ['symlink/z.ts', 'other.txt']) await expect(disk(root, p)).rejects.toThrow()
 })
 
-test('W3 多次编辑基于已读版本，失败的批次不污染候选，原目录保留 BOM 和用户修改', async () => {
+test('W3 多次编辑基于已读版本，失败的批次不污染快照，原目录保留 BOM 和用户修改', async () => {
   const { tree, path } = await setup()
   const c = await tree()
   const edit = { path: 'a.ts', before: 'x=1', after: 'x=3' }
-  await expect(c.propose({ edits: [edit] })).rejects.toThrow('READ')
+  await expect(c.prepare({ edits: [edit] })).rejects.toThrow('READ')
   c.read({ path: 'a.ts', start: 1, count: 10 })
-  await expect(c.propose({ edits: [edit, edit] })).rejects.toThrow('OVERLAPPING')
-  await expect(c.propose({ edits: [edit, { ...edit, path: 'b.ts' }] })).rejects.toThrow()
-  expect(c.current).toBeUndefined()
-  const first = await c.propose({ edits: [edit] })
-  const follow = { ...edit, before: 'x=3', after: 'x=4' }
-  await expect(c.propose({ edits: [follow] })).rejects.toThrow('READ')
-  c.read({ path: 'a.ts', start: 1, count: 2 })
-  const second = await c.propose({
-    edits: [follow, { path: 'new.ts', before: '', after: 'data', create: true }],
+  await expect(c.prepare({ edits: [edit, edit] })).rejects.toThrow('OVERLAPPING')
+  await expect(c.prepare({ edits: [edit, { ...edit, path: 'b.ts' }] })).rejects.toThrow()
+  expect(c.files.get('a.ts')).toContain('x=1')
+  const first = await c.prepare({ edits: [edit] })
+  const second = await c.prepare({
+    edits: [
+      { ...edit, after: 'x=4' },
+      { path: 'new.ts', before: '', after: 'data', create: true },
+    ],
   })
-  expect(second.parentId).toBe(first.changeId)
   expect(first.files[0]?.after).toContain('x=3')
   expect(second.files[0]?.after).toBe('\uFEFF// user\r\nconst x=4\r\n')
   expect(second.files[0]?.before).toBe(readFileSync(join(path, 'a.ts'), 'utf8'))
@@ -135,7 +138,7 @@ test.each(['before', 'during', 'partial', 'after'])('W5 冲突检测与逐文件
     before: candidate.read({ path, start: 2 - i, count: 1 }).text,
     after: 'changed',
   }))
-  const change = await candidate.propose({ edits })
+  const change = await candidate.prepare({ edits })
   let approvals = 0
   const log = vi.fn()
   const gate = new ActionGate({
@@ -154,14 +157,7 @@ test.each(['before', 'during', 'partial', 'after'])('W5 冲突检测与逐文件
   if (at === 'after') {
     await apply
     write('a.ts', 'manual')
-    await expect(
-      reverse(
-        root,
-        change,
-        [{ index: 0, callId: 'c', runId: 'r', changeId: change.changeId, state: 'succeeded' }],
-        signal,
-      ),
-    ).rejects.toThrow('后续修改')
+    expect((await compare(root, change))[0]?.state).toBe('conflict')
     return
   }
   await expect(apply).rejects.toThrow()

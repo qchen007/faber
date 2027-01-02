@@ -4,7 +4,7 @@ import { toolView } from '@faber/extensions'
 
 test.each(['read', 'project', 'full'] as const)('会话权限 %s 只在已授权的范围内生效', (permission) => {
   const policy = new RunPolicy(permission)
-  function evaluate(effect: Scope['effect'], capability = 'apply-reviewed', target = 'A') {
+  function evaluate(effect: Scope['effect'], capability = 'project-write', target = 'A') {
     return policy.evaluate(
       { subject: 'R', capability, version: '1', purpose: 'work', material: 'v', effect, target },
       { enabled: true, version: '1', ceiling: [effect], resources: ['A'], isolated: true },
@@ -14,9 +14,12 @@ test.each(['read', 'project', 'full'] as const)('会话权限 %s 只在已授权
   expect(evaluate('model')).toBe('allow')
   expect(evaluate('read', 'read', 'B')).toBe('deny')
   expect(evaluate('model', 'generate', 'B')).toBe('deny')
-  const decision = { read: 'deny', project: 'ask', full: 'allow' }[permission]
-  expect(evaluate('check')).toBe(decision)
+  const decision = { read: 'deny', project: 'allow', full: 'allow' }[permission]
+  expect(evaluate('check', 'project-check')).toBe(decision)
   expect(evaluate('write')).toBe(decision)
+  expect(evaluate('write', 'project-command')).toBe(decision)
+  expect(evaluate('write', 'system-command')).toBe(permission === 'full' ? 'allow' : 'deny')
+  expect(evaluate('read', 'system-read')).toBe(permission === 'full' ? 'allow' : 'deny')
   expect(evaluate('write', 'workspace_applyPatch')).toBe(permission === 'full' ? 'allow' : 'deny')
 })
 

@@ -20,6 +20,7 @@ export interface AgentExecution {
   report(progress: Progress, record?: StepRecord): void
   ready(): Promise<void>
   controlVersion(): number
+  text?: () => Promise<string>
   outputTokens?: number
   revision?: Revision
 }

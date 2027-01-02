@@ -1,6 +1,7 @@
 import { LoadingOutlined, RightOutlined } from '@ant-design/icons'
 import { type ReactNode, useState } from 'react'
 import { client, explain } from '../../state/client'
+import { Patch } from '../panel/Views'
 import styles from './AgentTimeline.module.css'
 
 type Result = Awaited<ReturnType<typeof client.readStepResult>>
@@ -15,6 +16,16 @@ function Contents({ result }: { result: Result }) {
       </div>
     )
   }
+  if (result.kind === 'check')
+    return <pre>{[result.report.command, result.report.environment, result.report.log].join('\n')}</pre>
+  if (result.kind === 'change')
+    return (
+      <>
+        {result.files.map((file) => (
+          <Patch key={file.path} file={file} />
+        ))}
+      </>
+    )
   const { paths, count, offset, more } = result
   return (
     <>

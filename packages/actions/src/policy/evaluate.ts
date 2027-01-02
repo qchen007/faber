@@ -44,7 +44,7 @@ export class RunPolicy {
     if (
       !a.enabled ||
       s.version !== a.version ||
-      !a.isolated ||
+      (!a.isolated && !(this.permission === 'full' && s.capability.startsWith('system-'))) ||
       !a.ceiling.includes(s.effect) ||
       (a.parent && !a.parent.includes(s.effect)) ||
       !a.resources.includes(s.target) ||
@@ -53,10 +53,17 @@ export class RunPolicy {
       return 'deny'
     // A session can only relax confirmation after the capability and target have been checked.
     if (this.permission) {
+      if (s.capability.startsWith('system-') && this.permission !== 'full') return 'deny'
       if (s.effect === 'model' || s.effect === 'read') return 'allow'
       if (this.permission === 'read') return 'deny'
       if (this.permission === 'full') return 'allow'
-      if (s.effect === 'write' && s.capability !== 'apply-reviewed') return 'deny'
+      if (s.effect === 'check' && s.capability === 'project-check') return 'allow'
+      if (
+        s.effect === 'write' &&
+        ['project-write', 'project-command', 'project-export'].includes(s.capability)
+      )
+        return 'allow'
+      return 'deny'
     }
     if ((s.effect === 'read' && a.selectedRead) || this.grants.has(scopeKey(s))) return 'allow'
     return 'ask'

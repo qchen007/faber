@@ -1,7 +1,7 @@
+import { defaultPermission } from '@faber/sdk'
 import { Button, type InputRef, Spin } from 'antd'
 import { Activity, useEffect, useRef, useState } from 'react'
 import styles from './App.module.css'
-import { useReview } from './features/chat/coding/Review'
 import { Composer } from './features/chat/composer/Composer'
 import { Messages } from './features/chat/messages/Messages'
 import { useChatInputs } from './features/chat/use-chat-inputs'
@@ -29,12 +29,11 @@ export function App({ settings }: { settings: SettingsController }) {
   const inputs = useChatInputs()
   const editor = useRef<InputRef>(null)
   const [draftProject, setDraftProject] = useState<string>()
-  const [resume, setResume] = useState<{ runId: string; enabled: boolean }>()
   const [selectedRoute, navigate] = useState<Route>()
   const [section, setSection] = useState<SettingsSection>()
   const models = useModels(section === 'models')
   const runtime = useRuntime(inputs.accept)
-  const { active, workspace, commands, ready, offline, persistent, turns, loading, pending } = runtime
+  const { active, workspace, commands, ready, offline, turns, loading, pending } = runtime
   const { projects, visible, archived, drafts, schedules } = workspace
   const { searching, openSearch, closeSearch } = useChatSearch()
   const [collapsed, setCollapsed] = useState(false)
@@ -55,37 +54,8 @@ export function App({ settings }: { settings: SettingsController }) {
   const binding = repository.binding
   const toolsReady =
     !!selected?.ready && selected.connection.protocol === 'chat' && selected.model.capabilities.tools
-  const permission = preferences.permission ?? (project ? 'project' : 'read')
+  const permission = preferences.permission ?? defaultPermission(project?.id)
   const input = inputs.read(active)
-  const review = useReview({
-    turns,
-    binding,
-    readOnly: permission === 'read',
-    persistent,
-    refresh: () => {
-      void runtime.refreshConversation()
-      void runtime.refreshWorkspace()
-    },
-    onContinue: (target, reference) => {
-      setResume({ runId: target.fromRunId, enabled: true })
-      if (reference)
-        inputs.change(active, [input.text, `${reference} `].filter(Boolean).join('\n').slice(0, 4000))
-      editor.current?.focus({ cursor: 'end' })
-    },
-  })
-  const checkpoint = review.checkpoint
-  const followUp =
-    toolsReady &&
-    checkpoint &&
-    (resume?.runId === checkpoint.fromRunId
-      ? resume.enabled
-      : review.suggest &&
-        preferences.contextEnabled &&
-        (chat?.contextStartRunId
-          ? chat.contextStartRunId !== checkpoint.fromRunId
-          : chat?.contextStartTaskId !== checkpoint.taskId))
-      ? checkpoint
-      : undefined
   const sending = runtime.submitting
   const target = workspace.chats.find((c) => c.id === runtime.uncertain?.sessionId)
   const empty = !turns.length
@@ -96,7 +66,6 @@ export function App({ settings }: { settings: SettingsController }) {
   }
   function openChat(id?: string) {
     setDraftProject(undefined)
-    setResume(undefined)
     closeSearch()
     setSection(undefined)
     runtime.select(id)
@@ -110,7 +79,6 @@ export function App({ settings }: { settings: SettingsController }) {
   function selectProject(id?: string) {
     if (chat) void runtime.updateChat(active, { projectId: id ?? null })
     else setDraftProject(id)
-    setResume(undefined)
   }
 
   function openProject(projectId: string) {
@@ -189,7 +157,7 @@ export function App({ settings }: { settings: SettingsController }) {
     <PanelCache>
       <div className={styles.shell}>
         <Sidebar
-          {...{ page, ready, persistent }}
+          {...{ page, ready }}
           hidden={collapsed && !section}
           settingsMenu={
             section && (
@@ -221,7 +189,7 @@ export function App({ settings }: { settings: SettingsController }) {
         </Sidebar>
         {searching && <Search {...{ actions, visible, archived }} onClose={closeSearch} />}
         <main className={styles.main}>
-          {section && <Settings {...{ persistent, settings, models, section }} />}
+          {section && <Settings {...{ settings, models, section }} />}
           <Activity mode={section ? 'hidden' : 'visible'}>
             {runtime.uncertain && (
               <div role="alert" className={styles.notice}>
@@ -232,12 +200,7 @@ export function App({ settings }: { settings: SettingsController }) {
               </div>
             )}
             {page === 'chat' ? (
-              <WorkArea
-                scope={`${active}:${project?.id ?? ''}`}
-                projectId={project?.id}
-                binding={binding}
-                slots={review.slots}
-              >
+              <WorkArea scope={`${active}:${project?.id ?? ''}`} projectId={project?.id} binding={binding}>
                 {header}
                 {loading ? (
                   <Spin className={styles.loading} />
@@ -252,7 +215,6 @@ export function App({ settings }: { settings: SettingsController }) {
                       <Messages
                         key={`messages-${active}`}
                         turns={turns}
-                        review={review}
                         contextStartTaskId={chat?.contextStartTaskId}
                         contextStartRunId={chat?.contextStartRunId}
                         progress={runtime.progress}
@@ -280,23 +242,6 @@ export function App({ settings }: { settings: SettingsController }) {
                         toolsReady={toolsReady}
                         modelPicker={modelPicker}
                         modelReady={available}
-                        followUp={
-                          followUp && (
-                            <div className={styles.followUp}>
-                              <span title={followUp.title}>
-                                继续{followUp.version ? `候选 v${followUp.version}` : '上次任务'} ·{' '}
-                                {followUp.title}
-                              </span>
-                              <Button
-                                size="small"
-                                type="text"
-                                onClick={() => setResume({ runId: followUp.fromRunId, enabled: false })}
-                              >
-                                另起任务
-                              </Button>
-                            </div>
-                          )
-                        }
                         contextBar={
                           empty && (
                             <ChatContext
@@ -311,13 +256,13 @@ export function App({ settings }: { settings: SettingsController }) {
                         permission={
                           <Permission
                             value={permission}
-                            disabled={!runtime.canSend || session.saving}
+                            disabled={!ready || loading || !!pending || session.saving}
                             onChange={(permission) => void session.update({ permission })}
                           />
                         }
                         modelUnavailable={unavailable}
                         {...{ commands, empty, enterToSend }}
-                        canSend={canSend && (!review.loading || input.text.trimStart().startsWith('/'))}
+                        canSend={canSend}
                         input={input.text}
                         isSubmitting={sending?.sessionId === active && sending.source !== 'retry'}
                         activeRun={runtime.activeRun}
@@ -326,15 +271,6 @@ export function App({ settings }: { settings: SettingsController }) {
                         onChange={(text) => inputs.change(active, text)}
                         onSubmit={(command) => {
                           const options = session.options()
-                          if (followUp && selected && !command.agent && !command.input.startsWith('/')) {
-                            const { taskId, fromRunId, changeId } = followUp
-                            void runtime.submit({
-                              ...inputs.prepare(active, command),
-                              options,
-                              followUp: { taskId, fromRunId, changeId, modelId: selected.model.id },
-                            })
-                            return
-                          }
                           const initialProjectId = !chat ? project?.id : undefined
                           const initial = initialProjectId ? { ...options, initialProjectId } : options
                           void runtime.submit({
@@ -375,7 +311,7 @@ export function App({ settings }: { settings: SettingsController }) {
             )}
             {page === 'schedules' && (
               <Schedules
-                {...{ schedules, projects, commands, persistent, ready }}
+                {...{ schedules, projects, commands, ready }}
                 canRun={runtime.canSubmit}
                 onOpenChat={openChat}
                 onSave={runtime.saveSchedule}

@@ -1,6 +1,5 @@
 import type { Revision, RevisionStore } from '@faber/artifacts'
 import type {
-  WorkOperation,
   WorkStore,
   StepRecord,
   Chat,
@@ -20,7 +19,6 @@ export interface RecordEntry {
 }
 
 export interface RunStore extends RevisionStore {
-  readonly persistent: boolean
   readonly work?: WorkStore
   insert(
     entry: RecordEntry,
@@ -28,14 +26,15 @@ export interface RunStore extends RevisionStore {
     operation: 'start' | 'retry',
     slot?: string,
     options?: StartOptions,
-    command?: WorkOperation,
   ): void
   update(run: Run, initial?: Revision, record?: StepRecord): void
   control?(id: string): { runId: string; operation: string; expected: number } | undefined
   action?(runId: string, callId: string): StepRecord['action']
   find(runId: string): RecordEntry | undefined
   byRequest(requestId: string): { entry: RecordEntry; operation: string; options?: StartOptions } | undefined
-  chatState(sessionId: string): Pick<Chat, 'projectId' | 'preferences' | 'contextStartTaskId' | 'contextStartRunId'> | undefined
+  chatState(
+    sessionId: string,
+  ): Pick<Chat, 'projectId' | 'preferences' | 'contextStartTaskId' | 'contextStartRunId'> | undefined
   hasActivePrompt(sessionId: string): boolean
   contextTurns(sessionId: string, afterTaskId?: string, afterRunId?: string): Iterable<ContextTurn>
   latest(taskId: string): RecordEntry | undefined
@@ -49,7 +48,6 @@ export interface RunStore extends RevisionStore {
 }
 
 export interface ContextTurn {
-  coding?: boolean
   runId: string
   user: string
   assistant: string

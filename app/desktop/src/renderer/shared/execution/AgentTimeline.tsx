@@ -10,7 +10,7 @@ import {
   SafetyOutlined,
   SearchOutlined,
 } from '@ant-design/icons'
-import { type CheckReport, type Entry, isActive, type RunEvent } from '@faber/sdk'
+import { type Entry, isActive, type RunEvent } from '@faber/sdk'
 import { App, Button } from 'antd'
 import { useEffect, useMemo, useState } from 'react'
 import { client, explain } from '../../state/client'
@@ -33,6 +33,7 @@ const icons = {
   read: FileTextOutlined,
   search: SearchOutlined,
   check: CheckCircleOutlined,
+  command: ProfileOutlined,
   change: DiffOutlined,
   diff: DiffOutlined,
   comparison: ProfileOutlined,
@@ -40,18 +41,24 @@ const icons = {
   issue: ExclamationCircleOutlined,
 }
 
-function StepRow({ step, run, onChange }: Pick<Props, 'run' | 'onChange'> & { step: Step }) {
+function StepRow({ step, run }: Props & { step: Step }) {
   const panel = usePanel()
-  const spec = run.agent?.spec
+  const spec = run.agent?.spec.binding
   const linked =
     panel?.target?.kind === 'project' &&
-    spec?.mode === 'coding' &&
+    spec &&
     spec.bindingId === panel.target.bindingId &&
     spec.generation === panel.target.generation &&
     (step.kind === 'read' || step.kind === 'search' || step.kind === 'check')
   const Icon = step.tone === 'error' ? ExclamationCircleOutlined : icons[step.kind]
   const file = step.files?.[0]
-  if (step.kind === 'read' || step.kind === 'list') {
+  if (
+    step.kind === 'read' ||
+    step.kind === 'list' ||
+    step.kind === 'command' ||
+    step.kind === 'check' ||
+    step.kind === 'change'
+  ) {
     return (
       <li className={styles.row}>
         <Icon />
@@ -73,7 +80,12 @@ function StepRow({ step, run, onChange }: Pick<Props, 'run' | 'onChange'> & { st
           }
         >
           <span>{step.title}</span>
-          {file && <span className={styles.file}>{file.path}</span>}
+          {file && (
+            <span className={styles.file}>
+              {file.path}
+              {file.lines && ` +${file.lines.added} −${file.lines.removed}`}
+            </span>
+          )}
           {step.note && <small>{step.note}</small>}
         </StepResult>
       </li>
@@ -88,17 +100,12 @@ function StepRow({ step, run, onChange }: Pick<Props, 'run' | 'onChange'> & { st
           const text = step.kind === 'search' && line ? `${path}:${line}` : path
           return (
             <span className={styles.file} key={path + i}>
-              {panel && (linked || step.changeId) ? (
+              {panel && linked ? (
                 <button
                   type="button"
                   className="plain resource-link"
-                  title={step.changeId ? `查看所在版本的差异 ${text}` : `查看磁盘文件 ${text}`}
-                  onClick={() => {
-                    if (step.changeId) {
-                      onChange(run.taskId, step.changeId)
-                      panel.open({ kind: 'changes' })
-                    } else panel.open({ kind: 'file', path, line, source: !!line })
-                  }}
+                  title={`查看磁盘文件 ${text}`}
+                  onClick={() => panel.open({ kind: 'file', path, line, source: !!line })}
                 >
                   {text}
                 </button>
@@ -119,53 +126,8 @@ function StepRow({ step, run, onChange }: Pick<Props, 'run' | 'onChange'> & { st
   )
 }
 
-// Check logs are protected work records. Read them only for a failed check, by task and index.
-function CheckProblem({ step, taskId, checks }: { step: Step; taskId: string; checks?: CheckReport[] }) {
-  const [report, setReport] = useState<CheckReport>()
-  const index = step.check?.index
-  const selected = index === undefined ? undefined : checks?.[index]
-  useEffect(() => {
-    if (selected || index === undefined) return
-    let live = true
-    void client
-      .readTask(taskId)
-      .then(({ detail }) => {
-        if (live) setReport(detail.checks[index])
-      })
-      .catch(() => {
-        /* The recorded status remains available when history is locked. */
-      })
-    return () => {
-      live = false
-    }
-  }, [taskId, index, selected])
-  const log = (selected ?? report)?.log.trim()
-  const reason = log?.split('\n')[0]?.slice(0, 180)
-  return (
-    <div role="alert" className={styles.notice}>
-      <ExclamationCircleOutlined />
-      <div>
-        <strong>
-          检查{step.check ? checkLabels[step.check.result] : step.note} · {step.files?.[0]?.path}
-        </strong>
-        {reason && <div>{reason}</div>}
-        {log && log !== reason && (
-          <details>
-            <summary>查看失败详情</summary>
-            <pre>{log}</pre>
-          </details>
-        )}
-      </div>
-    </div>
-  )
-}
-
-type Props = Pick<Entry, 'run'> & {
-  onChange(taskId: string, changeId?: string): void
-  showReview: boolean
-  checks?: CheckReport[]
-}
-export function AgentTimeline({ run, onChange, checks, showReview }: Props) {
+type Props = Pick<Entry, 'run'>
+export function AgentTimeline({ run }: Props) {
   const [events, setEvents] = useState<RunEvent[]>([])
   const [failed, setFailed] = useState(false)
   const [attempt, retry] = useState(0)
@@ -203,11 +165,7 @@ export function AgentTimeline({ run, onChange, checks, showReview }: Props) {
   const problem = summary.failed
   const lastIssue = steps.findLast((s) => s.kind === 'issue')
   const time = elapsed(events)
-  const hasReview =
-    showReview &&
-    a.spec.mode === 'coding' &&
-    (a.spec.changeId || steps.some((step) => step.kind === 'check' || step.kind === 'change'))
-  if (!active && !blocks.length && !failed && !unknown && !partial && !hasReview) return null
+  if (!active && !blocks.length && !failed && !unknown && !partial) return null
   return (
     <div className={styles.timeline}>
       {blocks.map((block) => {
@@ -237,7 +195,7 @@ export function AgentTimeline({ run, onChange, checks, showReview }: Props) {
               {block.kind === 'tools' ? (
                 <ol>
                   {block.steps.map((step) => (
-                    <StepRow key={step.key} step={step} run={run} onChange={onChange} />
+                    <StepRow key={step.key} step={step} run={run} />
                   ))}
                 </ol>
               ) : (
@@ -247,17 +205,16 @@ export function AgentTimeline({ run, onChange, checks, showReview }: Props) {
           </details>
         )
       })}
-      {hasReview && (
-        <Button size="small" onClick={() => onChange(run.taskId)}>
-          查看任务详情
-        </Button>
-      )}
       {failed && (
         <Button size="small" onClick={() => retry(attempt + 1)}>
           重新读取执行记录
         </Button>
       )}
-      {problem && <CheckProblem step={problem} key={problem.key} taskId={run.taskId} checks={checks} />}
+      {problem && (
+        <div role="alert" className={styles.notice}>
+          检查{problem.check ? checkLabels[problem.check.result] : problem.note}，可展开步骤查看详情。
+        </div>
+      )}
       {lastIssue && !problem && run.status === 'completed' && (
         <div className={styles.notice} role="alert">
           <ExclamationCircleOutlined /> {lastIssue.title}

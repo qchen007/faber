@@ -12,7 +12,6 @@ interface Props {
   schedules: Schedule[]
   projects: Project[]
   commands: Suggestion[]
-  persistent: boolean
   ready: boolean
   canRun: boolean
   onOpenChat(sessionId: string): void
@@ -25,7 +24,6 @@ export function Schedules({
   schedules,
   projects,
   commands,
-  persistent,
   ready,
   canRun,
   onOpenChat,
@@ -78,9 +76,7 @@ export function Schedules({
           新建定时任务
         </Button>
       </div>
-      <p className={styles.quiet}>
-        应用运行时，按本机时间执行本地命令。{!persistent && '当前为临时会话，退出后计划和记录会清空。'}
-      </p>
+      <p className={styles.quiet}>应用运行时，按本机时间执行本地命令。</p>
       {!schedules.length && (
         <div className={`${page.empty} ${styles.empty}`}>
           <ClockCircleOutlined />

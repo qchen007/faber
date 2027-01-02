@@ -6,7 +6,6 @@ import type {
   SettingsCommand,
   StartOptions,
   WorkspaceChange,
-  WorkOperation,
 } from '@faber/protocol'
 
 export class RequestError extends Error {
@@ -39,15 +38,10 @@ export function createClient(bridge: AgentBridge) {
     unbindWorkspace: (bindingId: string, generation: number) =>
       request({ type: 'unbindWorkspace', bindingId, generation }, 'board'),
     listTasks: (projectId: string) => request({ type: 'listTasks', projectId }, 'board'),
-    binding: async (projectId: string) => (await request({ type: 'listTasks', projectId, bindingOnly: true }, 'board')).binding,
-    readTask: (taskId: string) => request({ type: 'readTask', taskId }, 'work'),
+    binding: async (projectId: string) =>
+      (await request({ type: 'listTasks', projectId, bindingOnly: true }, 'board')).binding,
     readStepResult: async (runId: string, sequence: number) =>
       (await request({ type: 'readStepResult', runId, sequence }, 'stepResult')).result,
-    readChange: async (taskId: string, changeId: string) =>
-      (await request({ type: 'readChange', taskId, changeId }, 'change')).change,
-    reviewChange: (command: Extract<WorkOperation, { type: 'reviewChange' }>) => request(command, 'work'),
-    runWork: async (command: Exclude<WorkOperation, { type: 'reviewChange' }>) =>
-      (await request(command, 'entry')).entry,
     verifyCitation: bridge.verifyCitation?.bind(bridge),
     selectSources: bridge.selectSources?.bind(bridge),
     openLink: bridge.openLink?.bind(bridge),

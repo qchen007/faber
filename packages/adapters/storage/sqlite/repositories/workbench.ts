@@ -5,15 +5,13 @@ import {
   modelOutput,
   projectActivity,
   workStep,
-  type CodingOptions,
+  type BindingRef,
   type WorkStore,
   type WorkspaceRoot,
-  type WorkDetail,
   type WorkStep,
   type StepRecord,
   type StepResult,
   type Run,
-  type WorkOperation,
   type Repository,
 } from '@faber/runtime/domain'
 
@@ -22,29 +20,23 @@ export const workSchema = `
    runId TEXT NOT NULL REFERENCES runs ON DELETE CASCADE,sequence INTEGER NOT NULL,
    body BLOB NOT NULL, PRIMARY KEY(runId,sequence)
  ) STRICT;
- CREATE TABLE IF NOT EXISTS work_runs(
+ CREATE TABLE IF NOT EXISTS project_runs(
    runId TEXT PRIMARY KEY REFERENCES runs ON DELETE CASCADE,
-   projectId TEXT NOT NULL,bindingId TEXT NOT NULL, changeId TEXT, purpose TEXT NOT NULL, command TEXT
+   projectId TEXT NOT NULL,bindingId TEXT NOT NULL
  ) STRICT;
- CREATE TABLE IF NOT EXISTS work_steps(
-   runId TEXT NOT NULL REFERENCES work_runs ON DELETE CASCADE,sequence INTEGER NOT NULL,
-   changeId TEXT UNIQUE,body BLOB NOT NULL, PRIMARY KEY(runId,sequence)
- ) STRICT;
- CREATE TABLE IF NOT EXISTS review_decisions(
-   requestId TEXT PRIMARY KEY,changeId TEXT NOT NULL REFERENCES work_steps(changeId) ON DELETE CASCADE,
-   command TEXT NOT NULL, decision TEXT NOT NULL
+ CREATE TABLE IF NOT EXISTS execution_steps(
+   runId TEXT NOT NULL REFERENCES runs ON DELETE CASCADE,sequence INTEGER NOT NULL,
+   body BLOB NOT NULL, PRIMARY KEY(runId,sequence)
  ) STRICT;
 `
 const stale = () => new UserError('项目目录绑定已变更，请刷新后在当前项目中重新发送。')
 
 export class WorkRepository implements WorkStore {
   private key?: Buffer
-  constructor(
-    private db: DatabaseSync,
-    temporary: boolean,
-    private attached: boolean,
-  ) {
-    if (temporary) this.key = randomBytes(32)
+  private failed = false
+  constructor(private db: DatabaseSync) {}
+  keyFailed() {
+    this.failed = true
   }
   unlock(key: Uint8Array) {
     if (!this.key && key.byteLength === 32) this.key = Buffer.from(key)
@@ -54,7 +46,7 @@ export class WorkRepository implements WorkStore {
   }
   active() {
     return !!this.db
-      .prepare("SELECT 1 FROM work_runs JOIN runs USING(runId) WHERE status IN ('queued','running')")
+      .prepare("SELECT 1 FROM project_runs JOIN runs USING(runId) WHERE status IN ('queued','running')")
       .get()
   }
   binding(projectId: string): Repository | undefined {
@@ -86,7 +78,8 @@ export class WorkRepository implements WorkStore {
       if (old && !same) this.ensureResolved(old.bindingId)
       const bindingId = same ? old.bindingId : crypto.randomUUID()
       const generation = same ? old.generation : (old?.generation ?? 0) + 1
-      this.db.prepare(`INSERT INTO project_directories(projectId,bindingId,generation,identity,root,name,branch)
+      this.db
+        .prepare(`INSERT INTO project_directories(projectId,bindingId,generation,identity,root,name,branch)
         VALUES(?,?,?,?,?,?,?) ON CONFLICT(projectId) DO UPDATE SET
         bindingId=excluded.bindingId,generation=excluded.generation,identity=excluded.identity,
         root=excluded.root,name=excluded.name,branch=excluded.branch`)
@@ -100,66 +93,62 @@ export class WorkRepository implements WorkStore {
     }
   }
   private ensureResolved(bindingId: string) {
-    const pending = (schema: 'main' | 'catalog') => this.db.prepare(`
-      SELECT 1 FROM ${schema}.action_calls a JOIN ${schema}.work_runs w USING(runId)
-      WHERE bindingId=? AND a.operation='write' AND a.state IN ('dispatchCommitted','unknown')`).get(bindingId)
-    if (pending('main') || (this.attached &&
-        this.db.prepare("SELECT 1 FROM catalog.sqlite_schema WHERE name='work_runs'").get() && pending('catalog')))
+    if (
+      this.db
+        .prepare(`SELECT 1 FROM action_calls a JOIN project_runs w USING(runId)
+      WHERE bindingId=? AND a.operation='write' AND a.state IN ('dispatchCommitted','unknown')`)
+        .get(bindingId)
+    )
       throw new UserError('请先核对未确认的写入。')
   }
   unbind(bindingId: string, generation: number) {
     this.ensureIdle()
     this.ensureResolved(bindingId)
-    if (!this.db.prepare('DELETE FROM project_directories WHERE bindingId=? AND generation=?')
-        .run(bindingId, generation).changes) throw stale()
+    if (
+      !this.db
+        .prepare('DELETE FROM project_directories WHERE bindingId=? AND generation=?')
+        .run(bindingId, generation).changes
+    )
+      throw stale()
   }
   project(bindingId: string) {
     const row = this.db.prepare('SELECT projectId FROM project_directories WHERE bindingId=?').get(bindingId)
     if (!row) throw stale()
     return String(row.projectId)
   }
-  root(spec: Pick<CodingOptions, 'bindingId' | 'generation'>) {
-    if (!this.key) throw new UserError('系统安全存储不可用，无法保存项目记录。请使用临时模式。')
-    const row = this.db.prepare(`SELECT d.root, d.identity, d.branch, p.name FROM project_directories d
-      JOIN projects p ON p.id=d.projectId WHERE d.bindingId=? AND d.generation=?`).get(spec.bindingId, spec.generation)
-    if (!row) throw stale()
-    return { path: String(row.root), identity: String(row.identity), name: String(row.name), branch: String(row.branch) }
+  requireKey() {
+    if (!this.key)
+      throw new UserError(
+        this.failed ? '系统安全存储不可用，无法保存项目记录。' : '项目记录密钥加载中，请稍后重试。',
+      )
   }
-  budget(taskId: string) {
+  root(spec: BindingRef) {
+    this.requireKey()
     const row = this.db
-      .prepare(`SELECT max(json_extract(a.snapshot,'$.tokens')) AS tokens,
-      max(json_extract(a.snapshot,'$.turn')) AS turns,max(json_extract(a.snapshot,'$.tools')) AS tools
-      FROM runs r JOIN agent_runs a USING(runId) WHERE r.taskId=?`)
-      .get(taskId)!
-    return { tokens: Number(row.tokens), turns: Number(row.turns), tools: Number(row.tools) }
+      .prepare(`SELECT d.root, d.identity, d.branch, p.name FROM project_directories d
+      JOIN projects p ON p.id=d.projectId WHERE d.bindingId=? AND d.generation=?`)
+      .get(spec.bindingId, spec.generation)
+    if (!row) throw stale()
+    return {
+      path: String(row.root),
+      identity: String(row.identity),
+      name: String(row.name),
+      branch: String(row.branch),
+    }
   }
   tasks(projectId: string) {
     return this.db
-      .prepare(`SELECT taskId FROM work_runs w JOIN runs r USING(runId)
+      .prepare(`SELECT taskId FROM project_runs w JOIN runs r USING(runId)
       WHERE projectId=? GROUP BY taskId ORDER BY max(r.updatedAt) DESC, taskId`)
       .all(projectId)
       .map((r) => String(r.taskId))
   }
-  runs(taskId: string) {
-    return this.db
-      .prepare('SELECT runId FROM runs JOIN work_runs USING(runId) WHERE taskId=? ORDER BY runs.rowid')
-      .all(taskId)
-      .map((r) => String(r.runId))
-  }
-  insert(run: Run, command?: WorkOperation) {
-    const spec = run.agent?.spec
-    if (spec?.mode !== 'coding') return
-    this.root(spec)
+  insert(run: Run) {
+    const ref = run.agent?.spec.binding
+    if (!ref) return
     this.db
-      .prepare('INSERT INTO work_runs VALUES(?,?,?,?,?,?)')
-      .run(
-        run.runId,
-        this.project(spec.bindingId),
-        spec.bindingId,
-        spec.changeId,
-        spec.purpose,
-        command ? JSON.stringify(command) : null,
-      )
+      .prepare('INSERT INTO project_runs(runId, projectId, bindingId) VALUES(?,?,?)')
+      .run(run.runId, this.project(ref.bindingId), ref.bindingId)
   }
   private seal(id: string, value: unknown) {
     if (!this.key) throw stale()
@@ -192,119 +181,27 @@ export class WorkRepository implements WorkStore {
   }
   save(run: Run, step: WorkStep) {
     const data = this.seal(run.runId + ':' + run.sequence, workStep.parse(step))
-    this.db
-      .prepare('INSERT INTO work_steps VALUES(?,?,?,?)')
-      .run(run.runId, run.sequence, step.kind === 'change' ? step.change.changeId : null, data)
+    this.db.prepare('INSERT INTO execution_steps VALUES(?,?,?)').run(run.runId, run.sequence, data)
   }
   private decode(row: Record<string, unknown>) {
     return workStep.parse(this.open(row.runId + ':' + row.sequence, row.body))
   }
   stepResult(runId: string, sequence: number): StepResult {
-    const row = this.db.prepare('SELECT * FROM work_steps WHERE runId=? AND sequence=?').get(runId, sequence)
+    const row = this.db
+      .prepare('SELECT * FROM execution_steps WHERE runId=? AND sequence=?')
+      .get(runId, sequence)
     const step = row && this.decode(row)
     if (step?.kind === 'source') return { kind: 'read', start: step.source.start, text: step.source.text }
     if (step?.kind === 'list') {
       const { count, offset, more, matches } = step
-      return { kind: 'list', count, offset, more, paths: matches.map(m => m.path) }
+      return { kind: 'list', count, offset, more, paths: matches.map((m) => m.path) }
     }
+    if (step?.kind === 'check') return { kind: 'check', report: step.check }
+    if (step?.kind === 'change') return { kind: 'change', files: step.change.files }
     throw new UserError('这条记录没有保存文件或目录内容。')
   }
   // Enrich explicit reads only. Never copy private work records to the plaintext event journal.
   activity(row: Record<string, unknown>) {
     if (this.key && row.body) return projectActivity(this.decode(row))
-  }
-  change(taskId: string, changeId: string) {
-    const row = this.db
-      .prepare('SELECT s.* FROM work_steps s JOIN runs USING(runId) WHERE taskId=? AND s.changeId=?')
-      .get(taskId, changeId)
-    const item = row && this.decode(row)
-    if (item?.kind !== 'change') throw new UserError('变更版本不存在。')
-    return item.change
-  }
-  detail(taskId: string) {
-    const data: WorkDetail = {
-      versions: [],
-      evidence: [],
-      checks: [],
-      comparison: [],
-      decision: 'pending',
-      reviewId: null,
-      receipts: [],
-      checkpoint: null,
-    }
-    for (const row of this.db
-      .prepare(
-        'SELECT s.* FROM work_steps s JOIN runs r USING(runId) WHERE taskId=? ORDER BY r.rowid,s.sequence',
-      )
-      .iterate(taskId)) {
-      const step = this.decode(row)
-      switch (step.kind) {
-        case 'change': {
-          const { changeId, files, digest, reverse } = step.change
-          data.versions.push({ changeId, paths: files.map((f) => f.path), digest, reverse })
-          data.comparison = []
-          break
-        }
-        case 'source':
-          data.evidence.push(step.source)
-          break
-        case 'check':
-          data.checks.push(step.check)
-          break
-        case 'comparison':
-          data.comparison = step.items
-          break
-        case 'checkpoint':
-          data.checkpoint = step
-          break
-      }
-    }
-    const id = data.versions.at(-1)?.changeId
-    if (id) {
-      const decision = this.db
-        .prepare(
-          'SELECT requestId,decision,command FROM review_decisions WHERE changeId=? ORDER BY rowid DESC LIMIT 1',
-        )
-        .get(id)
-      if (decision) {
-        data.reviewId = String(decision.requestId)
-        const source = JSON.parse(String(decision.command)).fromRunId
-        const changed = this.db
-          .prepare(
-            "SELECT 1 FROM runs JOIN work_runs USING(runId) WHERE taskId=? AND purpose='continue' AND runs.rowid>(SELECT rowid FROM runs WHERE runId=?)",
-          )
-          .get(taskId, source)
-        if (!changed) data.decision = decision.decision as WorkDetail['decision']
-      }
-    }
-    data.receipts = this.db
-      .prepare(`SELECT a.runId,stepKey,state,callId,w.changeId FROM action_calls a
-      JOIN work_runs w USING(runId) JOIN runs r USING(runId)
-      WHERE r.taskId=? AND a.operation='write' ORDER BY a.rowid`)
-      .all(taskId)
-      .map((r) => ({
-        runId: String(r.runId),
-        index: Number(String(r.stepKey).slice(5)),
-        state: String(r.state),
-        callId: String(r.callId),
-        changeId: String(r.changeId),
-      }))
-    return data
-  }
-  previous(command: WorkOperation) {
-    const row = this.db
-      .prepare('SELECT runId,command FROM runs LEFT JOIN work_runs USING(runId) WHERE requestId=?')
-      .get(command.requestId)
-    const decision = this.db
-      .prepare('SELECT command FROM review_decisions WHERE requestId=?')
-      .get(command.requestId)
-    if (!row && !decision) return
-    if ((row ?? decision)?.command !== JSON.stringify(command)) throw new UserError('请求标识冲突。')
-    return String(row?.runId ?? command.fromRunId)
-  }
-  review(command: Extract<WorkOperation, { type: 'reviewChange' }>) {
-    this.db
-      .prepare('INSERT INTO review_decisions VALUES(?,?,?,?)')
-      .run(command.requestId, command.changeId, JSON.stringify(command), command.decision)
   }
 }

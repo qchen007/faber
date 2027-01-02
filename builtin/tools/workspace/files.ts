@@ -20,13 +20,12 @@ export const operations = {
     start: z.int().positive().default(1),
     count: z.int().positive().max(160).default(80),
   }),
-  proposeEdits: z.strictObject({
+  editFiles: z.strictObject({
     edits: z
       .array(z.strictObject({ path, before: text, after: text, create: z.boolean().optional() }))
       .min(1)
       .max(24),
   }),
-  inspectDiff: z.strictObject({}),
   runCheck: z.strictObject({ path, profile: z.enum(['isolated', 'vitest']) }),
 }
 export type Tool = keyof typeof operations
@@ -42,25 +41,14 @@ export function changeFile(
   return { path, before, after, beforeIdentity, beforeHash: digest(before), afterHash: digest(after) }
 }
 
-export class Candidate {
+export class WorkspaceFiles {
   readonly files: Map<string, string>
   private reads = new Map<string, { digest: string; chunks: string[] }>()
   constructor(
     readonly root: WorkspaceRoot,
     private base: Tree,
-    public current?: ChangeSet,
   ) {
     this.files = new Map(base.files)
-    for (const f of current?.files ?? []) {
-      if (
-        f.after === null ||
-        (base.identities.get(f.path) ?? null) !== f.beforeIdentity ||
-        digest(this.files.get(f.path) ?? null) !== f.beforeHash
-      )
-        throw new ActionError('原始文件已变化，请重新创建任务。')
-      this.files.set(f.path, f.after)
-    }
-    if (current && this.digest !== current.digest) throw new ActionError('工作区快照已变化，请重新创建任务。')
   }
   get digest() {
     return treeDigest(this.files)
@@ -110,7 +98,7 @@ export class Candidate {
     this.reads.set(path, { digest: hash, chunks: [...(last?.digest === hash ? last.chunks : []), text] })
     return { path, start, end, text, digest: hash }
   }
-  async propose({ edits }: z.infer<typeof operations.proposeEdits>): Promise<ChangeSet> {
+  async prepare({ edits }: z.infer<typeof operations.editFiles>): Promise<ChangeSet> {
     const next = new Map(this.files)
     const grouped = new Map<string, typeof edits>()
     for (const e of edits) grouped.set(e.path, [...(grouped.get(e.path) ?? []), e])
@@ -175,16 +163,9 @@ export class Candidate {
       throw new ActionError('CHANGE_SET_LIMIT')
     const change: ChangeSet = {
       changeId: crypto.randomUUID(),
-      parentId: this.current?.changeId ?? null,
       files,
       digest: treeDigest(next),
-      reverse: false,
     }
-    for (const path of grouped.keys()) {
-      this.files.set(path, next.get(path)!)
-      this.reads.delete(path)
-    }
-    this.current = change
     return change
   }
 }

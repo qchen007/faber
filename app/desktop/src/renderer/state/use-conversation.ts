@@ -51,7 +51,7 @@ export function useConversation(refreshWorkspace: () => Promise<unknown>) {
   const runningKey = running.map((run) => run.runId).join(',')
   const progress = useProgress(
     running
-      .filter((run) => run.model && !run.agent)
+      .filter((run) => run.model && !run.agent?.spec.tools)
       .map((run) => run.runId)
       .join(','),
   )
@@ -76,14 +76,14 @@ export function useConversation(refreshWorkspace: () => Promise<unknown>) {
   }, [load, runningKey])
 
   const activeRun = running.at(-1)
-  const paused = activeRun?.agent
+  const paused = activeRun?.agent?.spec.tools
     ? activeRun.agent.phase === 'paused'
     : !!activeRun && !!progress[activeRun.runId]?.paused
   async function toggleRun() {
     if (activeRun?.status !== 'running') return
     const { runId, agent } = activeRun
     try {
-      if (agent) {
+      if (agent?.spec.tools) {
         await client.control(paused ? 'resume' : 'pause', runId, agent.controlVersion)
         await Promise.all([load(), refreshWorkspace()])
       } else if (activeRun.model) {

@@ -13,7 +13,6 @@ export function useRuntime(onAccepted: (request: Submission) => void) {
   const { active, load, select, running, loading } = conversation
   const [connection, setConnection] = useState<'connecting' | 'connected' | 'offline'>('connecting')
   const [commands, setCommands] = useState<Suggestion[]>([])
-  const [persistent, setPersistent] = useState(false)
 
   const connect = useCallback(
     async (initial: boolean) => {
@@ -21,7 +20,6 @@ export function useRuntime(onAccepted: (request: Submission) => void) {
       try {
         const [description, view] = await Promise.all([client.describe(), refreshWorkspace()])
         setCommands(description.commands)
-        setPersistent(description.persistent)
         if (initial && view?.latest) select(view.latest.id)
         if (!initial) await load()
         setConnection('connected')
@@ -50,7 +48,6 @@ export function useRuntime(onAccepted: (request: Submission) => void) {
     commands,
     ready,
     offline,
-    persistent,
     reconnect: () => connect(false),
     active,
     select,

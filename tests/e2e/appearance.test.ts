@@ -55,7 +55,7 @@ test('跟随系统切换颜色，自定义强调色可还原，纯色背景即�
   })
 })
 
-test('临时历史下记住通用偏好、外观和窗口缩放，重置仅影响外观', async () => {
+test('重启后记住通用偏好、外观和窗口缩放，重置仅影响外观', async () => {
   await withDesktop(
     async (page, app) => {
       const { button, tab, choose, combo } = controls(page)
@@ -119,7 +119,6 @@ test('临时历史下记住通用偏好、外观和窗口缩放，重置仅影�
         'false',
       )
     },
-    false,
   )
 })
 

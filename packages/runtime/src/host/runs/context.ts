@@ -1,7 +1,7 @@
 import {
   defaultChatPreferences,
   UserError,
-  type CodingSpec,
+  type BindingRef,
   type Run,
   type StartOptions,
   type Task,
@@ -20,10 +20,10 @@ export function preparePrompt(
   task: Task,
   previous?: Run,
   options?: StartOptions,
-  coding?: CodingSpec,
+  binding?: BindingRef,
 ): Prepared {
   const { sessionId, input } = task
-  if (!coding && input.trimStart().startsWith('/')) return { history: [] }
+  if (input.trimStart().startsWith('/')) return { history: [] }
   if (store.hasActivePrompt(sessionId)) throw new UserError('当前聊天正在生成回复，请稍后再发送。')
   const state = store.chatState(sessionId)
   const prefs = state?.preferences ?? options?.initialPreferences ?? defaultChatPreferences
@@ -51,38 +51,24 @@ export function preparePrompt(
         throw new UserError('原上下文已不可用，请重新发送。')
       }
       const spec = source.run.agent?.spec
-      if (spec?.mode === 'coding') {
-        if (
-          !context?.codingHistory ||
-          !state?.projectId ||
-          store.work?.binding(state.projectId)?.bindingId !== spec.bindingId
-        )
-          throw new UserError('原项目上下文已变化，请重新发送。')
-        return { user: spec.feedback || source.task.input, assistant: source.run.text }
-      }
+      if (
+        spec?.binding &&
+        (spec.binding.bindingId !== binding?.bindingId || spec.binding.generation !== binding.generation)
+      )
+        throw new UserError('原项目上下文已变化，请重新发送。')
       return { user: source.task.input, assistant: source.run.text }
     })
     return { model, context, history }
   }
-  if (coding && executor.projectToolsEnabled?.() === false)
-    throw new UserError('项目工具已停用，无法读取项目。请启用项目工具后再发送。')
   if (!executor.currentModel) return { history: [] }
   if (previous) throw new UserError('原任务没有绑定模型，请重新发送。')
-  const route = executor.currentModel(coding?.modelId ?? prefs.model)
-  if (coding && !route?.tools) throw new UserError('请选择支持工具调用的 Chat Completions 模型。')
+  const route = executor.currentModel(prefs.model)
   if (!route) throw new UserError('模型已停用或不可用，请重新选择模型，或输入 / 使用本地命令。')
   const single = options?.single || !prefs.contextEnabled
-  const code = new Set<string>()
-  function* candidates() {
-    if (single) return
-    for (const item of store.contextTurns(sessionId, afterTaskId, afterRunId)) {
-      if (item.coding) code.add(item.runId)
-      yield item
-    }
-  }
-  const text = coding ? [input, coding.acceptance, coding.feedback].filter(Boolean).join('\n') : input
-  const limits = coding && route.projectOutputTokens ? { ...route, outputTokens: route.projectOutputTokens } : route
-  const plan = executor.planContext?.(text, candidates(), limits)
+  const candidates = single ? [] : store.contextTurns(sessionId, afterTaskId, afterRunId)
+  const limits =
+    binding && route.projectOutputTokens ? { ...route, outputTokens: route.projectOutputTokens } : route
+  const plan = executor.planContext?.(input, candidates, limits)
   if (!plan) throw new UserError('当前输入和预留输出超过上下文预算，请缩短输入或调整模型设置。')
   return {
     model: route.ref,
@@ -93,7 +79,6 @@ export function preparePrompt(
       afterTaskId,
       afterRunId,
       ...plan.snapshot,
-      ...(plan.snapshot.sourceRunIds.some((id) => code.has(id)) && { codingHistory: true }),
     },
   }
 }

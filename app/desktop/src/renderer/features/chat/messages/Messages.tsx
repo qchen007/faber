@@ -6,12 +6,10 @@ import { AgentTimeline } from '../../../shared/execution/AgentTimeline'
 import { RunControls } from '../../../shared/execution/RunControls'
 import { Markdown } from '../../../shared/markdown/Markdown'
 import { ResourceText } from '../../../shared/panel/context'
-import type { Review } from '../coding/Review'
 import styles from './Messages.module.css'
 
 interface Props {
   turns: Entry[]
-  review: Review
   progress: Record<string, ModelProgress>
   contextStartTaskId?: string
   contextStartRunId?: string
@@ -23,7 +21,6 @@ interface Props {
 
 export function Messages({
   turns,
-  review,
   progress,
   onOpenDraft,
   contextStartTaskId,
@@ -34,7 +31,6 @@ export function Messages({
   const list = useRef<HTMLDivElement>(null)
   const [following, setFollowing] = useState(true)
   const last = turns.at(-1)?.run
-  const latest = new Map(turns.map((e) => [e.task.taskId, e.run.runId]))
   const boundary = turns.findLastIndex((entry) =>
     contextStartRunId ? entry.run.runId === contextStartRunId : entry.task.taskId === contextStartTaskId,
   )
@@ -77,14 +73,7 @@ export function Messages({
       >
         {turns.map((entry, index) => {
           const { task, run, artifactId } = entry
-          const spec = run.agent?.spec
-          const coding = spec?.mode === 'coding' ? spec : undefined
-          const prompt =
-            !coding || coding.purpose === 'work'
-              ? task.input
-              : coding.purpose === 'continue'
-                ? coding.feedback || task.input
-                : undefined
+          const prompt = task.input
           return (
             <article key={run.runId}>
               {prompt && (
@@ -92,30 +81,12 @@ export function Messages({
                   <ResourceText text={prompt} />
                 </p>
               )}
-              {coding && !prompt && (
-                <small>
-                  {coding.purpose === 'apply'
-                    ? '核对并应用'
-                    : coding.purpose === 'reverse'
-                      ? '生成反向差异'
-                      : '核对磁盘'}{' '}
-                  · {task.input}
-                </small>
-              )}
-              {run.agent && (
-                <AgentTimeline
-                  key={run.runId}
-                  run={run}
-                  onChange={review.pick}
-                  showReview={
-                    !!coding && latest.get(task.taskId) === run.runId && review.taskId !== task.taskId
-                  }
-                  checks={review.taskId === task.taskId ? review.checks : undefined}
-                />
-              )}
+              {run.agent &&
+                (run.agent.spec.tools || run.agent.spec.export || run.agent.outcome === 'partial') && (
+                  <AgentTimeline key={run.runId} run={run} />
+                )}
               {run.model &&
-              (run.status === 'completed' ||
-                (!run.agent && isActive(run.status) && progress[run.runId]?.text)) ? (
+              (run.status === 'completed' || (isActive(run.status) && progress[run.runId]?.text)) ? (
                 <Markdown
                   streaming={isActive(run.status)}
                   text={run.status === 'completed' ? run.text : (progress[run.runId]?.text ?? '')}
@@ -134,23 +105,23 @@ export function Messages({
                   查看与修订草稿
                 </Button>
               )}
-              {coding &&
-                latest.get(task.taskId) === run.runId &&
-                review.taskId === task.taskId &&
-                review.card}
-              {(!run.agent || !isActive(run.status)) && (
+              {((!run.agent?.spec.tools && !run.agent?.spec.export) || !isActive(run.status)) && (
                 <RunControls entry={entry} paused={progress[run.runId]?.paused} {...controls} />
               )}
-              {!run.agent && run.model && onResend && !isActive(run.status) && run.status !== 'completed' && (
-                <Button
-                  size="small"
-                  type="link"
-                  disabled={!controls.canRetry}
-                  onClick={() => onResend(task.input)}
-                >
-                  使用当前模型重新发送
-                </Button>
-              )}
+              {!run.agent?.hasEffects &&
+                run.model &&
+                onResend &&
+                !isActive(run.status) &&
+                run.status !== 'completed' && (
+                  <Button
+                    size="small"
+                    type="link"
+                    disabled={!controls.canRetry}
+                    onClick={() => onResend(task.input)}
+                  >
+                    使用当前模型重新发送
+                  </Button>
+                )}
               {index === boundary && <div className={styles.boundary}>上下文已重置，后续对话从这里开始</div>}
             </article>
           )

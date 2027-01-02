@@ -14,9 +14,8 @@ interface Props {
 export function RunControls({ entry: { task, run }, paused, canRetry, onRetry }: Props) {
   const { message } = App.useApp()
   if (
-    run.agent?.spec.mode === 'agent' &&
-    !run.agent.spec.patch &&
-    run.agent.permission !== 'full' &&
+    run.agent?.spec.selectionIds.length &&
+    !run.agent.hasEffects &&
     !isActive(run.status) &&
     run.status !== 'completed' &&
     run.agent.outcome !== 'unknown'
@@ -40,11 +39,11 @@ export function RunControls({ entry: { task, run }, paused, canRetry, onRetry }:
       </Button>
     )
   }
-  if (run.agent?.spec.mode === 'coding' && !isActive(run.status)) return null
-  if (run.agent && !isActive(run.status) && run.status !== 'completed')
-    return (
-      <small>{run.agent.spec.mode === 'agent' ? '请重新选择资料后发送。' : '请在修订中重新导出。'}</small>
-    )
+  if (!isActive(run.status) && run.status !== 'completed') {
+    if (run.agent?.spec.export) return <small>请在修订中重新导出。</small>
+    if (run.agent?.hasEffects || run.agent?.outcome === 'unknown')
+      return <small>请核对执行结果后再发送新请求。</small>
+  }
   if (run.status === 'completed') return null
   const active = isActive(run.status)
   return (

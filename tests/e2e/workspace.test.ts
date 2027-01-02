@@ -91,7 +91,7 @@ test('定时任务可暂停、立即执行和查看记录，重启后保留计�
   )
 })
 
-test('临时会话退出后仍能在项目面板直接读取绑定文件夹', async () => {
+test('重启后仍能在项目面板直接读取绑定文件夹', async () => {
   await withDesktop(
     async (page, app) => {
       await selectFolder(app, '永久目录')
@@ -110,7 +110,7 @@ test('临时会话退出后仍能在项目面板直接读取绑定文件夹', as
     async (page) => {
       const result = await page.evaluate(() => window.agent.request({ type: 'workspace' }))
       if (result.kind !== 'workspace') throw Error('工作区读取失败')
-      expect(result.workspace.chats).toHaveLength(0)
+      expect(result.workspace.chats).toHaveLength(1)
       await page.getByRole('button', { name: '在 永久目录 中新建会话' }).click()
       await page.getByRole('button', { name: '项目目录选项' }).waitFor()
       await page.getByRole('button', { name: '打开工作面板' }).click()
@@ -119,6 +119,5 @@ test('临时会话退出后仍能在项目面板直接读取绑定文件夹', as
       await page.getByRole('region', { name: '文件树' }).getByText('README.md', { exact: true }).click()
       await panel.getByRole('heading', { name: '已恢复的项目' }).waitFor()
     },
-    false,
   )
 })

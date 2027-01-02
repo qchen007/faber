@@ -13,14 +13,13 @@ export async function selectFolder(app: ElectronApplication, name?: string) {
 }
 
 // Run successive launches with a shared, disposable profile for restart tests.
-export async function withDesktop(test: Scenario, restart?: Scenario, persistent = !!restart) {
+export async function withDesktop(test: Scenario, restart?: Scenario) {
   const profile = await mkdtemp(resolve('out', 'test-profile-'))
   try {
     for (const scenario of [test, restart]) {
       if (!scenario) continue
       const app = await electron.launch({
         args: ['.', `--user-data-dir=${profile}`],
-        env: { ...process.env, FABER_PERSIST_HISTORY: persistent ? '1' : '0' },
         timeout: 10000,
       })
       try {

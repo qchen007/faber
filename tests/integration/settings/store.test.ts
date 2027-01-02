@@ -13,6 +13,16 @@ beforeEach(() => {
 })
 afterEach(() => rmSync(directory, { recursive: true, force: true }))
 
+test('忽略废弃的历史开关，保留主题和发送方式', () => {
+  const prefs = defaultPreferences()
+  prefs.enterToSend = false
+  prefs.appearance.theme = 'ocean'
+  writeFileSync(file, JSON.stringify({ ...prefs, persistHistory: false }))
+  const store = new SettingsStore(directory)
+  expect(store.current).toEqual(prefs)
+  expect(readdirSync(directory)).toEqual(['settings.json'])
+})
+
 test('迁移旧偏好，连续修改只保存最终值，重启后读取', async () => {
   writeFileSync(file, '{"enterToSend":false}')
   const store = new SettingsStore(directory)
@@ -37,7 +47,10 @@ test('损坏的文件隔离后可重新保存，丢失的背景安全回退', as
   prefs.appearance.background.type = 'image'
   prefs.appearance.background.imageId = crypto.randomUUID()
   writeFileSync(file, JSON.stringify(prefs))
-  expect(new SettingsStore(directory).current.appearance.background).toMatchObject({ type: 'theme', imageId: null })
+  expect(new SettingsStore(directory).current.appearance.background).toMatchObject({
+    type: 'theme',
+    imageId: null,
+  })
 })
 
 test('保留高版本设置，避免降级后覆盖原数据', async () => {
@@ -51,9 +64,11 @@ test('保留高版本设置，避免降级后覆盖原数据', async () => {
 test('拒绝任意路径、伪造图片引用、非法字号、缩放及 CSS 注入', async () => {
   const store = new SettingsStore(directory)
   const saved = defaultPreferences()
-  expect(settingsCommand.safeParse({type:'selectBackground', path:'untrusted.png'}).success).toBe(false)
+  expect(settingsCommand.safeParse({ type: 'selectBackground', path: 'untrusted.png' }).success).toBe(false)
   for (const patch of [
-    { zoom: 151 }, { theme: 'other' }, { accentColor: 'url(example)' },
+    { zoom: 151 },
+    { theme: 'other' },
+    { accentColor: 'url(example)' },
     { background: { ...saved.appearance.background, imageId: '../x' } },
     { typography: { ...saved.appearance.typography, ui: { size: 21, family: 'Arial' } } },
     { typography: { ...saved.appearance.typography, code: { size: 12, family: 'url(example);' } } },

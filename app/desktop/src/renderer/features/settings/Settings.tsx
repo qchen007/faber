@@ -73,13 +73,12 @@ export function SettingsMenu({ section, busy, onNavigate, onBack }: MenuProps) {
 }
 
 interface Props {
-  persistent: boolean
   settings: SettingsController
   models: ModelController
   section: SettingsSection
 }
 
-export function Settings({ persistent, settings, models, section }: Props) {
+export function Settings({ settings, models, section }: Props) {
   const { value, setEnterToSend, error, warning, retry } = settings
   const sectionRef = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -111,15 +110,7 @@ export function Settings({ persistent, settings, models, section }: Props) {
             }
           />
         )}
-        {section === 'general' && (
-          <General
-            persistent={persistent}
-            enterToSend={value.enterToSend}
-            onChange={setEnterToSend}
-            retain={!!value.persistHistory}
-            onRetain={settings.setPersistHistory}
-          />
-        )}
+        {section === 'general' && <General enterToSend={value.enterToSend} onChange={setEnterToSend} />}
         {section === 'appearance' && <Appearance settings={settings} />}
         {section === 'models' && <Models controller={models} />}
       </div>

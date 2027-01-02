@@ -10,7 +10,7 @@ const privateClient = new PrivateClient((privateRequest) =>
   process.parentPort.postMessage({ privateRequest }),
 )
 const models = new WorkerModels((request) => process.parentPort.postMessage({ inference: request }))
-const store = openStore(process.argv[2], process.argv[3])
+const store = openStore(process.argv[2]!)
 const host = createDesktopHost(
   store,
   models.forRun.bind(models),
@@ -20,6 +20,7 @@ const host = createDesktopHost(
 host.subscribe((event) => process.parentPort.postMessage({ event }))
 
 process.parentPort.on('message', ({ data }) => {
+  if (data?.keyUnavailable) return store.work.keyFailed()
   if (data?.workKey) {
     store.work.unlock(data.workKey)
     return

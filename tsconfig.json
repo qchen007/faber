@@ -16,6 +16,7 @@
     "paths": {
       "@faber/runtime/domain": ["./packages/runtime/src/domain/index.ts"],
       "@faber/runtime/events": ["./packages/runtime/src/events/index.ts"],
+      "@faber/adapters/sandbox/runners/command": ["./packages/adapters/sandbox/runners/command.ts"],
       "@faber/adapters/sandbox/runners/project": ["./packages/adapters/sandbox/runners/project.ts"],
       "@faber/adapters/storage": ["./packages/adapters/storage/index.ts"],
       "@faber/adapters/models": ["./packages/adapters/models/index.ts"],

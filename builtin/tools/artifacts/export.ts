@@ -1,3 +1,5 @@
+import { verifyRoot, safePath } from '../workspace/tree'
+import type { WorkspaceRoot } from '@faber/runtime/domain'
 import { lstat, open, realpath } from 'node:fs/promises'
 import { basename, dirname, join, relative } from 'node:path'
 import { ActionError, fingerprint, UnknownEffect, type ActionGate } from '@faber/actions'
@@ -10,17 +12,23 @@ export async function exportRevision(
   selected: string,
   signal: AbortSignal,
   enabled = () => true,
+  root?: WorkspaceRoot,
 ) {
   if (!selected) throw new ActionError('已取消选择目标。')
   const parent = await realpath(dirname(selected))
   const target = join(parent, basename(selected))
+  if (root) {
+    await verifyRoot(root)
+    if (!safePath(relative(root.path, target).replaceAll('\\', '/')))
+      throw new ActionError('导出到项目外需要完全权限。')
+  }
   const identity = await lstat(parent, { bigint: true })
   if (!identity.isDirectory() || relative(target, selected) !== '' || /[:\x00-\x1f]/.test(basename(selected)))
     throw new ActionError('请选择普通目录中的新文件。')
   const digest = fingerprint(revision.content)
   const scope = {
     subject: runId,
-    capability: 'artifacts.export',
+    capability: root ? 'project-export' : 'artifacts.export',
     version: '1',
     effect: 'write' as const,
     target: fingerprint(process.platform === 'win32' ? target.toLowerCase() : target),
@@ -46,7 +54,7 @@ export async function exportRevision(
       revision.revisionId +
       '\n' +
       target +
-      '\n仅创建新文件，不覆盖已有内容。临时模式退出后请自行核对目标。',
+      '\n仅创建新文件，不覆盖已有内容。',
     authority: () => ({
       enabled: enabled(),
       version: '1',
@@ -55,6 +63,7 @@ export async function exportRevision(
       isolated: true,
     }),
     async perform() {
+      if (root) await verifyRoot(root)
       const current = await lstat(parent, { bigint: true })
       if (
         !current.isDirectory() ||

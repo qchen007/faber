@@ -12,7 +12,6 @@ export const runContext = z.strictObject({
   afterTaskId: z.uuid().optional(),
   afterRunId: z.uuid().optional(),
   sourceRunIds: z.array(z.uuid()).max(maxHistoryTurns),
-  codingHistory: z.literal(true).optional(),
   estimatedTokens: z.int().positive(),
   contextWindow: z.int().positive(),
   truncated: z.boolean(),

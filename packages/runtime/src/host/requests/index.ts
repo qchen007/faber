@@ -2,9 +2,7 @@ import type {
   WorkCommand,
   BindDirectory,
   Repository,
-  WorkDetail,
   StepResult,
-  ChangeSet,
   StartOptions,
   Workspace,
   WorkspaceChange,
@@ -36,10 +34,8 @@ export type HostRequest =
 
 export type HostResult =
   | { kind: 'board'; binding?: Repository; entries: RecordEntry[] }
-  | { kind: 'work'; entries: RecordEntry[]; detail: WorkDetail }
   | { kind: 'stepResult'; result: StepResult }
-  | { kind: 'change'; change: ChangeSet }
-  | { kind: 'description'; commands: Array<Executor['suggestions'][number]>; persistent: boolean }
+  | { kind: 'description'; commands: Array<Executor['suggestions'][number]> }
   | { kind: 'workspace'; workspace: Workspace }
   | { kind: 'matches'; sessionIds: string[] }
   | { kind: 'history'; entries: RecordEntry[] }
@@ -53,44 +49,23 @@ export function sameSubmission(
   command: Submission,
 ) {
   const { task } = previous.entry
-  const coding = previous.entry.run.agent?.spec.mode === 'coding'
-  if (coding || (command.type === 'start' && command.options?.mode === 'coding'))
-    return (
-      coding &&
-      command.type === 'start' &&
-      previous.operation === 'start' &&
-      task.input === command.input &&
-      task.sessionId === command.sessionId &&
-      JSON.stringify(previous.options) === JSON.stringify(command.options)
-    )
-  if (previous.operation !== command.type) return false
+  if (previous.operation !== command.type || previous.entry.run.agent?.spec.export) return false
   if (command.type === 'retry')
     return (
       task.taskId === command.taskId &&
-      JSON.stringify(previous.options?.mode === 'agent' ? previous.options.selectionIds : undefined) ===
-        JSON.stringify(command.selectionIds)
+      JSON.stringify(previous.options?.selectionIds ?? []) === JSON.stringify(command.selectionIds ?? [])
     )
   const original = previous.options
-  if (previous.entry.run.agent?.spec.mode === 'export') return false
-  if (command.options?.mode === 'agent' || original?.mode === 'agent') {
-    if (
-      original?.mode !== 'agent' ||
-      command.options?.mode !== 'agent' ||
-      original.patch !== command.options.patch ||
-      original.check !== command.options.check ||
-      original.deliverable !== command.options.deliverable ||
-      !!original.allowPartial !== !!command.options.allowPartial ||
-      JSON.stringify(original.selectionIds) !== JSON.stringify(command.options.selectionIds)
-    )
-      return false
-  }
   return (
     task.input === command.input &&
     task.sessionId === command.sessionId &&
-    original?.single === command.options?.single &&
+    !!original?.single === !!command.options?.single &&
     original?.initialProjectId === command.options?.initialProjectId &&
     original?.initialPreferences?.model === command.options?.initialPreferences?.model &&
     original?.initialPreferences?.contextEnabled === command.options?.initialPreferences?.contextEnabled &&
-    original?.initialPreferences?.permission === command.options?.initialPreferences?.permission
+    original?.initialPreferences?.permission === command.options?.initialPreferences?.permission &&
+    (original?.deliverable ?? 'answer') === (command.options?.deliverable ?? 'answer') &&
+    !!original?.allowPartial === !!command.options?.allowPartial &&
+    JSON.stringify(original?.selectionIds ?? []) === JSON.stringify(command.options?.selectionIds ?? [])
   )
 }

@@ -90,7 +90,7 @@ export function ChatMenu({ chat, projects, onRename, onMove, onPin, onArchive, o
           else if (key === 'delete')
             modal.confirm({
               title: '删除这段聊天？',
-              content: '全部消息、运行历史、候选变更和草稿版本将永久删除。已写入的项目文件会保留。',
+              content: '全部消息、运行历史和草稿版本将永久删除。已写入的项目文件会保留。',
               okText: '删除',
               okButtonProps: { danger: true },
               cancelText: '取消',

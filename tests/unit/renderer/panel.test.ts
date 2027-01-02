@@ -92,7 +92,7 @@ test('旧时间线只保留完成的操作，合并重复快照并保留审批�
   expect(summarize(steps).text).toBe('已阅读 README.md')
 })
 
-test('检查按当前候选和路径判断，旧检查不会替新版本背书', () => {
+test('检查按当前写入和路径判断，旧检查不会替新版本背书', () => {
   const check = (
     key: number,
     path: string,
@@ -105,11 +105,10 @@ test('检查按当前候选和路径判断，旧检查不会替新版本背书',
   const events: RunEvent[] = [
     check(1, 'a.ts', 'passed', null),
     {
-      ...step(2, '生成候选'),
+      ...step(2, '已修改'),
       activity: {
         kind: 'change',
         changeId: 'new',
-        reverse: false,
         files: [{ path: 'a.ts', lines: { added: 1, removed: 1 } }],
       },
     },
@@ -118,7 +117,7 @@ test('检查按当前候选和路径判断，旧检查不会替新版本背书',
   events.push(check(3, 'a.ts', 'failed', 'new'), check(4, 'b.ts', 'passed', 'new'))
   expect(summarize(projectSteps(events)).failed?.key).toBe(3)
   events.push(check(5, 'a.ts', 'passed', 'new'))
-  expect(summarize(projectSteps(events))).toEqual({ text: '拟修改 1 个文件 · 检查通过', failed: undefined })
+  expect(summarize(projectSteps(events))).toEqual({ text: '已修改 1 个文件 · 检查通过', failed: undefined })
 })
 
 test('没有真实步骤时不堆叠模型状态，耗时截至首次终态', () => {

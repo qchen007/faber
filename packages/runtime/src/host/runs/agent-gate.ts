@@ -6,7 +6,7 @@ export function createGate(
   decide: (c: Challenge, signal: AbortSignal) => Promise<Consent>,
 ) {
   return new ActionGate({
-    permission: ctx.run.agent?.permission,
+    permission: ctx.run.agent?.permission ?? 'read',
     signal: ctx.signal,
     ready: ctx.ready,
     controlVersion: ctx.controlVersion,
@@ -15,7 +15,7 @@ export function createGate(
     log(action, detail) {
       ctx.report(
         {
-          detail:detail.slice(0,500),
+          detail: detail.slice(0, 500),
           callId: action.callId,
           approvalId: action.state === 'awaitingApproval' ? action.approvalId : undefined,
           ...(action.state === 'unknown' && { outcome: 'unknown' as const }),

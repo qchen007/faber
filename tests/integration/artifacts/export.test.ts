@@ -11,7 +11,7 @@ import { exportRevision } from '@builtin/tools/artifacts/export'
 test('T07 导出选中修订，重复请求只执行一次，不覆盖已有目标', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'faber-export-'))
   const file = join(dir, 'document.md')
-  const store = new SqliteRunStore()
+  const store = new SqliteRunStore(':memory:')
   try {
     const taskId = crypto.randomUUID(),
       runId = crypto.randomUUID()
@@ -25,6 +25,11 @@ test('T07 导出选中修订，重复请求只执行一次，不覆盖已有目�
       'start',
     )
     store.update({ ...store.find(runId)!.run, sequence: 2, status: 'completed' }, rev)
+    store.workspace({
+      type: 'configureChat',
+      id: store.find(runId)!.task.sessionId,
+      preferences: { model: 'default', contextEnabled: true, permission: 'full' },
+    })
     store.appendRevision(revise(rev, 'second'))
     const host = new RuntimeHost(store, {
       suggestions: [],
@@ -47,7 +52,7 @@ test('T07 导出选中修订，重复请求只执行一次，不覆盖已有目�
     await vi.waitFor(() => expect(isActive(store.latest(second.task.taskId)!.run.status)).toBe(false))
     expect(store.latest(second.task.taskId)?.run.status).toBe('failed')
     expect(readFileSync(file, 'utf8')).toBe('first')
-    expect(store.events(first.run.runId, 0).some((x) => x.progress?.approvalId)).toBe(true)
+    expect(store.events(first.run.runId, 0).some((x) => x.progress?.approvalId)).toBe(false)
   } finally {
     store.close()
     rmSync(dir, { recursive: true, force: true })

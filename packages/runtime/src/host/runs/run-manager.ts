@@ -9,8 +9,7 @@ import {
   UserError,
   type Run,
   type StartOptions,
-  type CodingSpec,
-  type WorkOperation,
+  defaultPermission,
   type Task,
 } from '../../domain'
 import { preparePrompt } from './context'
@@ -41,44 +40,48 @@ export class RunManager {
     slot?: string,
     options?: StartOptions,
     exporting?: Revision,
-    coding?: { spec: CodingSpec; command?: WorkOperation },
   ) {
     if (this.blocked) throw new UserError('存储异常，已暂停新任务。请恢复存储后重新启动。')
     const previous = operation === 'retry' ? this.store.latest(task.taskId)?.run : undefined
-    const spec: AgentRun['spec'] | undefined = coding
-      ? coding.spec
-      : exporting
-        ? { mode: 'export', artifactId: exporting.artifactId, revisionId: exporting.revisionId }
-        : options?.mode === 'agent'
-          ? {
-              mode: 'agent',
-              selectionIds: options.selectionIds,
-              deliverable: options.deliverable,
-              allowPartial: options.allowPartial,
-              patch: options.patch,
-              check: options.check,
-            }
-          : previous?.agent?.spec
-    const chat = spec && this.store.chatState(task.sessionId)
+    const chat = this.store.chatState(task.sessionId)
+    const projectId = chat ? chat.projectId : options?.initialProjectId
     const preferences = chat?.preferences ?? options?.initialPreferences
-    const permission = preferences?.permission ?? (spec?.mode === 'coding' || chat?.projectId || options?.initialProjectId ? 'project' : 'read')
-    if (spec?.mode === 'agent' && (spec.patch || spec.check) && permission !== 'full')
-      throw new UserError('修改或检查所选附件需要完全权限。')
-    if (spec && !this.executor.agent) throw new UserError('Agent 功能未启用。')
-    if (spec?.mode === 'export' && !exporting) throw new UserError('请核对目标后从指定修订重新导出。')
-    const planning = coding && ['work', 'continue'].includes(coding.spec.purpose)
-    const { model, context, history } =
-      exporting || (coding && !planning)
-        ? { model: undefined, context: undefined, history: [] }
-        : preparePrompt(this.store, this.executor, task, coding ? undefined : previous,
-            coding?.command?.type === 'continueTask' ? { single: coding.command.single } : options, coding?.spec)
-    if (planning && !model) throw new UserError('请选择支持工具调用的模型。')
-    if (spec?.mode === 'agent' && !model) throw new UserError('请选择支持工具调用的模型。')
+    const permission = preferences?.permission ?? defaultPermission(projectId)
+    const local = !exporting && task.input.trimStart().startsWith('/')
+    if (local && options?.selectionIds?.length) throw new UserError('本地命令不接受附件。')
+    const bound = !local && projectId ? this.store.work?.binding(projectId) : undefined
+    const binding = bound && { bindingId: bound.bindingId, generation: bound.generation }
+    if (previous && previous.agent?.spec.binding?.bindingId !== binding?.bindingId)
+      throw new UserError('会话项目已变化，请重新发送。')
+    if (binding && !exporting && this.executor.projectToolsEnabled?.() === false)
+      throw new UserError('项目工具已停用。')
+    if (binding && this.store.work?.active()) throw new UserError('已有项目任务运行中。')
+    const { model, context, history } = exporting
+      ? { model: undefined, context: undefined, history: [] }
+      : preparePrompt(this.store, this.executor, task, previous, options, binding)
+    const tools =
+      !!(binding || permission === 'full' || options?.selectionIds?.length) &&
+      !!model &&
+      !!this.executor.currentModel?.(model.id)?.tools
+    const spec: AgentRun['spec'] | undefined =
+      !local && this.executor.agent
+        ? {
+            selectionIds: options?.selectionIds ?? [],
+            deliverable: options?.deliverable ?? 'answer',
+            allowPartial: options?.allowPartial,
+            binding,
+            tools,
+            export: exporting && { artifactId: exporting.artifactId, revisionId: exporting.revisionId },
+          }
+        : undefined
+    if (!spec && (exporting || options?.selectionIds || binding)) throw new UserError('Agent 功能未启用。')
+    if (spec?.selectionIds.length && !tools) throw new UserError('请使用支持工具的模型读取资料。')
+    if (spec && !model && !exporting) throw new UserError('请选择可用模型。')
     const run: Run = {
       ...(spec && {
         agent: {
           spec,
-          ...(spec.mode !== 'export' && { permission }),
+          permission,
           turn: 0,
           controlVersion: 0,
           tokens: 0,
@@ -99,7 +102,7 @@ export class RunManager {
     }
     const entry = { task, run }
     this.write(
-      () => this.store.insert(entry, requestId, operation, slot, options, coding?.command),
+      () => this.store.insert(entry, requestId, operation, slot, options),
       () => this.store.byRequest(requestId)?.entry.run.runId === run.runId,
     )
     this.events.publish(run)
@@ -111,8 +114,8 @@ export class RunManager {
     return entry
   }
 
-  cancel(run: Run) {
-    return this.stop(run, 'cancelled', '已取消运行。')
+  cancel(run: Run, reason = '已取消运行。') {
+    return this.stop(run, 'cancelled', reason)
   }
 
   // Retry only synchronous storage writes. Committed dispatches with a lost ACK must not be replayed.
@@ -159,6 +162,8 @@ export class RunManager {
       ['succeeded', 'failed', 'notExecuted', 'unknown', 'reviewed'].includes(record.action.state)
     if (!receipt && (this.blocked || !isActive(current.status))) throw new UserError('本次运行已停止。')
     const agent = { ...current.agent, ...progress }
+    if (record?.action?.state === 'dispatchCommitted' && ['write', 'check'].includes(record.action.operation))
+      agent.hasEffects = true
     if (!isActive(current.status)) agent.phase = 'closed'
     if (current.agent.phase === 'paused' && record?.control?.type !== 'resume') {
       if (record?.action?.state === 'dispatchCommitted') throw new UserError('已暂停。')
@@ -192,9 +197,9 @@ export class RunManager {
       if (prev) {
         const spec = prev.entry.run.agent?.spec
         if (
-          spec?.mode !== 'export' ||
-          spec.artifactId !== command.artifactId ||
-          spec.revisionId !== command.revisionId
+          !spec?.export ||
+          spec.export.artifactId !== command.artifactId ||
+          spec.export.revisionId !== command.revisionId
         )
           throw new UserError('请求标识冲突。')
         return { kind: 'entry', entry: prev.entry }
@@ -325,8 +330,8 @@ export class RunManager {
             prompt,
             signal: controller.signal,
             revision,
-            outputTokens: run.agent.spec.mode === 'coding'
-              ? route?.projectOutputTokens ?? route?.outputTokens
+            outputTokens: run.agent.spec.tools
+              ? (route?.projectOutputTokens ?? route?.outputTokens)
               : route?.outputTokens,
             controlVersion: () => this.store.find(run.runId)?.run.agent?.controlVersion ?? -1,
             ready: () => this.ready(run.runId, controller.signal),

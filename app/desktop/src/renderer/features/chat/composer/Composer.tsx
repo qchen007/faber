@@ -27,7 +27,6 @@ interface Props {
   contextBar?: ReactNode
   modelPicker: ReactNode
   permission: ReactNode
-  followUp?: ReactNode
   sessionId: string
   toolsReady: boolean
   commands: Suggestion[]
@@ -50,7 +49,6 @@ export function Composer({
   contextBar,
   modelPicker,
   permission,
-  followUp,
   sessionId,
   toolsReady,
   commands,
@@ -92,7 +90,6 @@ export function Composer({
   }
   const [menu, setMenu] = useState(true)
   const candidates = menu && canSend ? suggest(input, commands) : []
-  const showFollowUp = !sources.length && !input.trimStart().startsWith('/')
 
   function send(value: string, source: Command['source']) {
     if (!value.trim() || !canSend || (!modelReady && !value.trimStart().startsWith('/'))) return
@@ -106,7 +103,6 @@ export function Composer({
         input: value.trim(),
         source,
         agent: {
-          mode: 'agent',
           selectionIds: sources.map((s) => s.id),
           deliverable: document ? 'document' : 'answer',
           allowPartial: partial,
@@ -143,7 +139,6 @@ export function Composer({
             ))}
           </fieldset>
         )}
-        {showFollowUp && followUp}
         {!!sources.length && (
           <div className={styles.sources}>
             <strong>本次资料</strong>
@@ -177,13 +172,11 @@ export function Composer({
             onChange(event.target.value)
           }}
           placeholder={
-            showFollowUp && followUp
-              ? '补充要求，或说明还需要调整的地方…'
-              : modelReady
-                ? '输入消息…'
-                : modelUnavailable
-                  ? '模型暂不可用，输入 / 使用本地命令'
-                  : '输入 / 查看本地命令，或前往设置配置模型'
+            modelReady
+              ? '输入消息…'
+              : modelUnavailable
+                ? '模型暂不可用，输入 / 使用本地命令'
+                : '输入 / 查看本地命令，或前往设置配置模型'
           }
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing) return

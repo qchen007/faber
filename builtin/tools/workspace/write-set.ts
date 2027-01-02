@@ -1,10 +1,8 @@
 import { join, dirname } from 'node:path'
 import { open, rename, unlink } from 'node:fs/promises'
-import { createPatch } from 'diff'
 import { ActionError, UnknownEffect, fingerprint, type ActionGate } from '@faber/actions'
-import type { WorkspaceRoot, ChangeSet, ChangeFile, Comparison, WorkDetail } from '@faber/runtime/domain'
-import { disk, capture, treeDigest } from './tree'
-import { changeFile } from './candidate'
+import type { WorkspaceRoot, ChangeSet, ChangeFile, Comparison } from '@faber/runtime/domain'
+import { disk } from './tree'
 
 export async function compare(root: WorkspaceRoot, change: ChangeSet): Promise<Comparison[]> {
   return Promise.all(
@@ -16,7 +14,7 @@ export async function compare(root: WorkspaceRoot, change: ChangeSet): Promise<C
           hash === file.beforeHash && (value?.identity ?? null) === file.beforeIdentity
             ? 'base'
             : hash === file.afterHash
-              ? 'candidate'
+              ? 'written'
               : 'conflict'
         return {
           path: file.path,
@@ -28,33 +26,6 @@ export async function compare(root: WorkspaceRoot, change: ChangeSet): Promise<C
       }
     }),
   )
-}
-
-export async function reverse(
-  root: WorkspaceRoot,
-  change: ChangeSet,
-  receipts: WorkDetail['receipts'],
-  signal: AbortSignal,
-): Promise<ChangeSet> {
-  const tree = await capture(root, signal)
-  const files: ChangeFile[] = []
-  for (const [index, file] of change.files.entries()) {
-    if (!receipts.some((r) => r.changeId === change.changeId && r.index === index && r.state === 'succeeded'))
-      continue
-    if (tree.files.get(file.path) !== file.after)
-      throw new ActionError('已写入的文件存在后续修改，无法安全撤销。')
-    files.push(changeFile(file.path, file.after, file.before, tree.identities.get(file.path)!))
-    if (file.before === null) tree.files.delete(file.path)
-    else tree.files.set(file.path, file.before)
-  }
-  if (!files.length) throw new ActionError('没有可验证的写入回执。')
-  return {
-    changeId: crypto.randomUUID(),
-    parentId: change.changeId,
-    digest: treeDigest(tree.files),
-    files,
-    reverse: true,
-  }
 }
 
 async function write(root: WorkspaceRoot, f: ChangeFile, signal: AbortSignal) {
@@ -110,6 +81,7 @@ export async function applySet(
   signal: AbortSignal,
   enabled: () => boolean,
   report: (items: Comparison[]) => void,
+  written?: (file: ChangeFile) => void,
 ) {
   if (writing.has(root.identity)) throw new ActionError('目录正在写入。')
   writing.add(root.identity)
@@ -121,40 +93,19 @@ export async function applySet(
       const full = join(root.path, file.path)
       const target = fingerprint(process.platform === 'win32' ? full.toLowerCase() : full)
       const material = fingerprint(JSON.stringify([change.changeId, change.digest, file]))
-      const patch = createPatch(file.path, file.before ?? '', file.after ?? '', '', '', {
-        context: 2,
-        maxEditLength: 5000,
-        timeout: 500,
-      })
-      if (patch === undefined || patch.length > 10000) throw new ActionError('差异过大，请拆分后再审批。')
       await gate.invoke({
-        key: 'file-' + index,
+        key: change.changeId + '-file-' + index,
         scope: {
           subject: runId,
-          capability: 'apply-reviewed',
+          capability: 'project-write',
           effect: 'write',
           version: '1',
           target,
           purpose: 'apply',
           material,
         },
-        title:
-          (change.reverse ? '撤销' : '写回') +
-          ' · ' +
-          file.path +
-          ' (' +
-          (index + 1) +
-          '/' +
-          change.files.length +
-          ')',
-        detail:
-          full +
-          '\n' +
-          (file.after === null ? '删除本任务创建的文件' : file.before === null ? '新建文件' : '更新文件') +
-          ' · 仅此文件，停止后保留此前写入\n候选 ' +
-          change.changeId +
-          '\n' +
-          patch,
+        title: '写回 · ' + file.path,
+        detail: full,
         payload: material,
         authority: () => ({
           enabled: enabled(),
@@ -165,18 +116,19 @@ export async function applySet(
         }),
         perform: async () => {
           const checked = await compare(root, change)
-          if (checked.some((f, i) => f.state !== (i < index ? 'candidate' : 'base'))) {
+          if (checked.some((f, i) => f.state !== (i < index ? 'written' : 'base'))) {
             report(checked)
-            throw new ActionError('审批期间文件已变化，停止后续写入。')
+            throw new ActionError('文件已变化，停止后续写入。')
           }
           return write(root, file, signal)
         },
         evidence: (r) => r,
       })
+      written?.(file)
     }
     const final = await compare(root, change)
     report(final)
-    if (final.some((r) => r.state !== 'candidate')) throw new ActionError('写入后目录已变化，请核对。')
+    if (final.some((r) => r.state !== 'written')) throw new ActionError('写入后目录已变化，请核对。')
   } finally {
     writing.delete(root.identity)
   }

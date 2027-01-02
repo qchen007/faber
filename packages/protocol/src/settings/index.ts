@@ -3,10 +3,15 @@ import { z } from 'zod'
 export const settingsChannel = 'faber:settings:v1'
 
 const color = z.string().regex(/^#[0-9a-f]{6}$/i)
-const font = (min: number, max: number) => z.strictObject({
-  family: z.string().trim().max(80).regex(/^[\p{L}\p{M}\p{N} ._()-]*$/u),
-  size: z.int().min(min).max(max),
-})
+const font = (min: number, max: number) =>
+  z.strictObject({
+    family: z
+      .string()
+      .trim()
+      .max(80)
+      .regex(/^[\p{L}\p{M}\p{N} ._()-]*$/u),
+    size: z.int().min(min).max(max),
+  })
 
 export const appearance = z.strictObject({
   colorMode: z.enum(['system', 'light', 'dark']),
@@ -26,7 +31,6 @@ export type Appearance = z.infer<typeof appearance>
 export const preferences = z.strictObject({
   version: z.literal(1),
   enterToSend: z.boolean(),
-  persistHistory:z.boolean().optional(),
   appearance,
 })
 export type Preferences = z.infer<typeof preferences>

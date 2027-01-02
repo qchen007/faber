@@ -1,17 +1,14 @@
-import { codingSpec, type WorkStep } from '../coding'
+import { bindingRef, type WorkStep } from '../workspace'
 import { z } from 'zod'
 
 export const exportRef = z.strictObject({ artifactId: z.uuid(), revisionId: z.uuid() })
 export const agentOptions = z.strictObject({
-  mode: z.literal('agent'),
   selectionIds: z
     .array(z.uuid())
     .max(8)
     .refine((ids) => new Set(ids).size === ids.length),
   deliverable: z.enum(['answer', 'document']),
   allowPartial: z.boolean().optional(),
-  patch: z.literal(true).optional(),
-  check: z.literal(true).optional(),
 })
 export type AgentOptions = z.infer<typeof agentOptions>
 export const agentProgress = z.strictObject({
@@ -38,7 +35,12 @@ export const agentProgress = z.strictObject({
 export const permission = z.enum(['read', 'project', 'full'])
 export const agentRun = agentProgress.extend({
   permission: permission.optional(),
-  spec: z.discriminatedUnion('mode', [agentOptions, codingSpec, exportRef.extend({ mode: z.literal('export') })]),
+  spec: agentOptions.extend({
+    binding: bindingRef.optional(),
+    export: exportRef.optional(),
+    tools: z.boolean(),
+  }),
+  hasEffects: z.boolean().optional(),
   deadlineAt: z.int(),
 })
 export type AgentRun = z.infer<typeof agentRun>
@@ -73,7 +75,7 @@ export const modelOutput = z.strictObject({ text: z.string().max(64_000), reason
 
 export interface StepRecord {
   modelOutput?: z.infer<typeof modelOutput>
-  coding?: WorkStep
+  workspaceStep?: WorkStep
   control?: { type: 'pause' | 'resume'; requestId: string; expectedControlVersion: number }
   action?: ActionRecord
   manifest?: { version: number; digest: string; sources: string[]; reserved: number }

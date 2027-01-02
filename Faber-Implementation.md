@@ -2,29 +2,15 @@
 
 ## 会话与项目文件 W1–W5
 
-所有任务共用会话输入框、历史和工作面板。操作与数据保留方式见 [README](./README.md#项目与会话权限)。[原设计](./Faber-Project-Files.md)保留了执行、权限和恢复机制的取舍。
-
-| 范围 | 实现与测试证据 |
+| 行为 | 代码与验证 |
 | --- | --- |
-| W1 目录与任务 | [Main 原生选择](./app/desktop/src/main/ipc/agent.ts)将已选择的真实目录交给运行进程，公开协议拒绝直接指定路径。绑定代次、任务运行、审批决定与加密步骤在 [SQLite](./packages/adapters/storage/sqlite/repositories/workbench.ts) 保存。项目名称和绑定目录跨重启保留。[会话迁移](./packages/adapters/storage/sqlite/migrations/workspace.ts)按原项目恢复缺失的会话。同一会话共享成功问答，工具记录单独保存 |
-| W2 只读分析 | [文件边界](./builtin/tools/workspace/tree.ts)检查目录与文件身份、忽略项、链接、文本及大小。[项目工具](./app/desktop/src/runtime/bootstrap/coding.ts)沿用 kernel 的轮次、消息组、工具配对和预算机制。[项目概况](./builtin/tools/workspace/overview.ts)在首轮生成前读取目录与说明，文件证据随任务加密保存。项目消息必须具备可用的目录和工具模型。“仅可查看”只提供列表、搜索和读取。调用模型和查看范围内的文件无需审批 |
-| W3 候选版本 | [Candidate](./builtin/tools/workspace/candidate.ts) 在实际工作树的内存快照上生成多文件候选，修改已有文件须读过对应版本且文字唯一，换行与 BOM 保留。每次修订独立保存，旧版本只供查看。[消息审查卡片和工作面板](./app/desktop/src/renderer/features/chat/coding/Review.tsx)按版本展示差异、检查、证据和回执 |
-| W4 受限检查 | [检查执行器](./packages/adapters/sandbox/runners/project.ts)用隔离的 QuickJS WASM 执行同步 JS/TS 测试，支持相对模块。Docker 适配器用于依赖完整 Node 环境的 Vitest，要求固定镜像和相符锁文件。检查结论关联快照摘要与候选 id，不能由模型声明 |
-| W5 应用与恢复 | [Host 命令](./packages/runtime/src/host/workbench.ts)区分接受、应用、继续、比较和反向差异。[写回实现](./builtin/tools/workspace/write-set.ts)每次预检目标、按会话权限确认并逐文件复核。由旧运行的闭合检查点继续会创建新运行，不重放工具，同一应用请求标识可核对原结果 |
+| 一条执行流程 | [统一执行器](./app/desktop/src/runtime/bootstrap/agent-driver.ts) 接收正文、项目和附件，按工具能力选择模型传输方式。[集成测试](./tests/integration/runtime/workbench.test.ts) 覆盖混合输入、会话历史、权限降级和小窗口。 |
+| 三档权限 | [策略](./packages/actions/src/policy/evaluate.ts) 在派发前检查权限。[项目工具](./app/desktop/src/runtime/bootstrap/workspace-tools.ts) 按实际目标限制写入和命令，越界操作不妨碍独立步骤。 |
+| 直接修改 | [文本编辑](./builtin/tools/workspace/files.ts) 在已读版本上准备本轮修改。[写入](./builtin/tools/workspace/write-set.ts) 预检文件并逐个复读。[桌面测试](./tests/e2e/workbench.test.ts) 验证直接修改、检查与重启后查看差异。 |
+| 命令隔离 | [执行器](./packages/adapters/sandbox/runners/command.ts) 在 Windows 使用 [AppContainer 和 Job Object](./packages/adapters/sandbox/runners/ProjectProcess.cs)。[实测用例](./tests/integration/actions/project-command.test.ts) 默认使用本地依赖，设置 `FABER_TEST_NETWORK=1` 可测试联网安装。 |
+| 持久化 | [运行记录](./packages/adapters/storage/sqlite/repositories/runs.ts) 与[加密步骤](./packages/adapters/storage/sqlite/repositories/workbench.ts) 按运行、调用及步骤序号关联。重启不重复执行已派发的操作。 |
 
-**验证记录**　Windows，Node 26.15.0。类型检查、前端静态检查、生产构建通过。46 个文件的 149 项非桌面测试通过（含在支持链接的环境补跑的两项），16 个文件的 32 项 Electron 测试通过。以下测试均在临时数据或副本上执行。
-
-- [目录与候选](./tests/integration/actions/worktree.test.ts) 覆盖 Windows 硬链接、目录联接、路径别名、目录替换、审批中人工编辑、拒绝第二个文件及撤销冲突。受限环境禁止建立链接时单独跳过链接用例，上述完整回归在允许建立链接的环境执行。
-- [宿主与重启](./tests/integration/runtime/workbench.test.ts) 使用本地固定工具响应，在 Faber 查询和测试源码的副本中定位 `searchChats` 和 `client.search`。覆盖会话权限、按需读取、去重、加密记录、换根、重启读取、检查点继续和过期审查。第二个文件派发登记后注入确认丢失，重建 Host 后验证已知与未知回执分开处理。
-- [隔离检查](./tests/integration/actions/project-check.test.ts) 真实执行先失败后通过的 TS 用例，覆盖无测试、缺失依赖、不可访问宿主接口、超时与取消。[容器契约](./tests/integration/actions/container.test.ts) 使用模拟子进程核对启动参数、容器清理、无效结果与日志过滤。
-- [桌面验收](./tests/e2e/workbench.test.ts) 使用真实 Electron、SQLite 和 WASM，替换原生对话框选择结果与模型服务。测试从目录绑定、发现代码、失败复现、修改与新增两个文件、目标测试通过，到重启、审查、写回和反向恢复。验证模型请求次数、实际落盘内容与窄窗布局。
-
-**当前边界**
-
-1. 尚未使用真实推理模型验证自主定位质量。第 3 节的项目名搜索样例只做了只读定位测试。端到端修复采用独立 TS 样例。Docker 环境未提供，完整容器内 Vitest 执行和进程树清理仍需实机验证。未提供通用终端或无人值守写回。
-2. W1 沿用应用级保留模式，增加下次启动生效的设置开关，尚未按项目分库。临时模式不写回。任务规格、输入输出和操作摘要可能包含代码，仍明文保存。源码证据、差异正文、检查与比较内容单独加密。两个模式均在本机保留项目名和绑定目录位置、身份与代次。
-3. 首版使用有上限的内存快照，分析时也会本地扫描允许的文本。会话权限控制工具范围，读取和向所选模型发送相关片段无需逐轮确认。目录变化可能使检查点失效，需要创建新任务。当前没有自动 Git 脏文件统计或整仓任意命令执行。
-4. 写入采用相同目录临时文件替换或排他创建，多文件操作没有跨文件事务。外部程序仍可能在最终检查和替换之间更改文件，不能保证保留所有文件系统扩展属性。反向差异只针对已有成功回执且当前内容一致的文件。重启故障使用存储故障注入，未验证真实断电。
+平台要求及限制见 [README](./README.md#运行项目命令)。下文为历史版本的测试和设计记录。
 
 ## Agent 迭代记录
 

@@ -10,7 +10,9 @@ import { ModelService } from './models/service'
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  protocol.registerSchemesAsPrivileged([{ scheme: 'faber-background', privileges: { standard: true, secure: true } }])
+  protocol.registerSchemesAsPrivileged([
+    { scheme: 'faber-background', privileges: { standard: true, secure: true } },
+  ])
   app.on('second-instance', () => {
     const window = BrowserWindow.getAllWindows()[0]
     if (window?.isMinimized()) window.restore()
@@ -25,7 +27,7 @@ if (!app.requestSingleInstanceLock()) {
     const directory = app.getPath('userData')
     const models = new ModelsStore(directory, await Vault.open(directory))
     await models.load()
-    const runtime = launchRuntime(new ModelService(models),settings.current.persistHistory)
+    const runtime = launchRuntime(new ModelService(models))
     openWindow(runtime, settings)
     app.on('activate', () => {
       if (!BrowserWindow.getAllWindows().length) openWindow(runtime, settings)

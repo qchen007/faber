@@ -18,7 +18,6 @@ export type Route = { page: 'project'; projectId: string } | { page: 'chat' | 'e
 interface Props {
   page: Route['page']
   ready: boolean
-  persistent: boolean
   hidden: boolean
   settingsMenu?: ReactNode
   children: ReactNode
@@ -32,7 +31,6 @@ interface Props {
 export function Sidebar({
   page,
   ready,
-  persistent,
   hidden,
   settingsMenu,
   children,
@@ -101,9 +99,6 @@ export function Sidebar({
               <button type="button" disabled className="plain">
                 资料空间 · 待开放
               </button>
-              <button type="button" disabled className="plain">
-                代码审查 · 待开放
-              </button>
             </div>
           )}
         </nav>
@@ -113,7 +108,7 @@ export function Sidebar({
             <SettingOutlined />
             设置
           </button>
-          <small>{persistent ? '对话保存在本机' : '临时会话 · 退出后清空'}</small>
+          <small>对话保存在本机</small>
         </div>
       </Activity>
     </aside>

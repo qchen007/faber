@@ -3,7 +3,7 @@ import { SqliteRunStore } from '@faber/adapters/storage'
 import { createGate, RuntimeHost, type ModelRoute } from '@faber/runtime'
 
 test.each(['before', 'after'])('T02–T03 %s commit，重试存储不重放执行', async (when) => {
-  const db = new SqliteRunStore()
+  const db = new SqliteRunStore(':memory:')
   const execute = vi.fn(() => 'done')
   const host = new RuntimeHost(db, { suggestions: [], execute })
   for (const key of ['insert', 'update'] as const) {
@@ -27,10 +27,10 @@ test.each(['before', 'after'])('T02–T03 %s commit，重试存储不重放执�
   expect(db.events(db.history()[0]!.run.runId, 0).map((e) => e.sequence)).toEqual([1, 2, 3])
   db.close()
 })
-test.each(['proposed', 'awaitingApproval', 'authorized', 'dispatchCommitted', 'succeeded', 'completed'])(
+test.each(['proposed', 'authorized', 'dispatchCommitted', 'succeeded', 'completed'])(
   'T03 %s 提交已完成但确认丢失，不能重发',
   async (point) => {
-    const db = new SqliteRunStore()
+    const db = new SqliteRunStore(':memory:')
     try {
       const route: ModelRoute = {
         ref: { id: crypto.randomUUID(), connectionId: crypto.randomUUID(), revision: 1, name: 'mock' },
@@ -56,7 +56,7 @@ test.each(['proposed', 'awaitingApproval', 'authorized', 'dispatchCommitted', 's
             perform,
             scope: {
               subject: ctx.run.runId,
-              capability: 'apply-reviewed',
+              capability: 'project-write',
               version: '1',
               effect: 'write',
               target: 'A',
@@ -88,7 +88,8 @@ test.each(['proposed', 'awaitingApproval', 'authorized', 'dispatchCommitted', 's
         requestId: crypto.randomUUID(),
         sessionId: crypto.randomUUID(),
         options: {
-          mode: 'agent' as const, selectionIds: [], deliverable: 'answer' as const,
+          selectionIds: [],
+          deliverable: 'answer' as const,
           initialPreferences: { model: 'default', contextEnabled: true, permission: 'project' as const },
         },
       }

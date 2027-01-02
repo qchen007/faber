@@ -3,7 +3,7 @@ import { SqliteRunStore } from '@faber/adapters/storage'
 import { RuntimeHost, type ActionRecord, type Run } from '@faber/runtime'
 
 test('T08 进程中断后不重做写入，核对仅更新回执', () => {
-  const db = new SqliteRunStore()
+  const db = new SqliteRunStore(':memory:')
   try {
     const taskId = crypto.randomUUID(),
       runId = crypto.randomUUID()
@@ -15,7 +15,12 @@ test('T08 进程中断后不重做写入，核对仅更新回执', () => {
       text: '',
       updatedAt: 1,
       agent: {
-        spec: { mode: 'export', revisionId: crypto.randomUUID(), artifactId: crypto.randomUUID() },
+        spec: {
+          tools: false,
+          selectionIds: [],
+          deliverable: 'answer',
+          export: { revisionId: crypto.randomUUID(), artifactId: crypto.randomUUID() },
+        },
         phase: 'tools',
         detail: '',
         controlVersion: 0,

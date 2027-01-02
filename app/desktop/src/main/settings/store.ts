@@ -11,7 +11,10 @@ export function backgroundFile(directory: string, id: string) {
 function decode(parsed: unknown) {
   // Accept an unversioned send preference when importing older settings.
   const legacy = z.strictObject({ enterToSend: z.boolean() }).safeParse(parsed)
-  return legacy.success ? { ...defaultPreferences(), ...legacy.data } : preferences.parse(parsed)
+  if (legacy.success) return { ...defaultPreferences(), ...legacy.data }
+  // Only import current preference fields from disk. IPC validation remains strict.
+  const { version, enterToSend, appearance } = z.record(z.string(), z.unknown()).parse(parsed)
+  return preferences.parse({ version, enterToSend, appearance })
 }
 
 // The single desktop window owns one small document. Coalesce continuous edits
@@ -60,7 +63,9 @@ export class SettingsStore {
     }
   }
 
-  get current() { return this.value }
+  get current() {
+    return this.value
+  }
 
   read(): SettingsResponse {
     return { kind: 'settings', value: this.value, warning: this.warning }
@@ -74,7 +79,7 @@ export class SettingsStore {
     this.value = next
     clearTimeout(this.timer)
     this.timer = setTimeout(() => this.flush(), 160)
-    return new Promise(resolve => this.pending.push(resolve))
+    return new Promise((resolve) => this.pending.push(resolve))
   }
 
   flush() {
@@ -118,7 +123,11 @@ export class SettingsStore {
       this.warning = undefined
       return this.read()
     } catch {
-      try { rmSync(temp, { force: true }) } catch { /* Best effort for incomplete writes. */ }
+      try {
+        rmSync(temp, { force: true })
+      } catch {
+        /* Best effort for incomplete writes. */
+      }
       return { kind: 'error', message: '无法保存设置，请检查本机存储空间和写入权限。' }
     }
   }

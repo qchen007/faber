@@ -15,8 +15,11 @@ import styles from './ChatContext.module.css'
 type Access = NonNullable<ChatPreferences['permission']>
 const permissions = {
   read: { label: '仅可查看', title: '读取项目上下文、文件和附件，不修改文件或运行检查' },
-  project: { label: '项目内修改', title: '可在项目内生成变更，运行检查和写回时需确认' },
-  full: { label: '完全权限', title: '允许检查、应用已接受的变更和修改所选附件，无需逐项确认' },
+  project: {
+    label: '项目内修改',
+    title: '自动修改项目文件，可联网安装依赖、运行测试和构建，禁止写入项目外文件',
+  },
+  full: { label: '完全权限', title: '允许以当前系统账号跨目录读写文件、执行命令和安装依赖，无需逐项确认' },
 }
 
 export function useBinding(projectId?: string) {

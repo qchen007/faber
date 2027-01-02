@@ -2,7 +2,6 @@ import {
   CloseOutlined,
   CompassOutlined,
   CompressOutlined,
-  DiffOutlined,
   DownOutlined,
   ExpandOutlined,
   FileOutlined,
@@ -30,8 +29,6 @@ import {
 } from './resources'
 import { StartPage, WebView } from './Views'
 
-type Slot = { title: string; view: ReactNode }
-type Slots = Partial<Record<'changes' | 'checks' | 'disk', Slot>>
 interface Scope {
   layout: Layout
   local?: PanelTarget
@@ -61,9 +58,8 @@ interface Props {
   children: ReactNode
   projectId?: string
   binding?: Repository
-  slots?: Slots
 }
-function title(item: Resource, slots?: Slots) {
+function title(item: Resource) {
   switch (item.kind) {
     case 'home':
       return '快速开始'
@@ -71,8 +67,6 @@ function title(item: Resource, slots?: Slots) {
       return item.url ? new URL(item.url).host : '网页预览'
     case 'file':
       return item.path.split('/').at(-1) || '项目文件'
-    default:
-      return slots?.[item.kind]?.title ?? { changes: '变更', checks: '检查', disk: '写入' }[item.kind]
   }
 }
 function icon(item: Resource) {
@@ -83,14 +77,12 @@ function icon(item: Resource) {
       return <FileOutlined />
     case 'web':
       return <GlobalOutlined />
-    default:
-      return <DiffOutlined />
   }
 }
 export function WorkArea({ scope, ...props }: Props) {
   return <Split key={scope} scope={scope} {...props} />
 }
-function Split({ scope, children, projectId, binding, slots }: Props) {
+function Split({ scope, children, projectId, binding }: Props) {
   const cache = useContext(Cache)
   const [layout, set] = useState<Layout>(() => {
     const saved = cache?.get(scope)
@@ -163,7 +155,7 @@ function Split({ scope, children, projectId, binding, slots }: Props) {
   function viewer(item: Resource) {
     switch (item.kind) {
       case 'home':
-        return <StartPage review={!!slots} />
+        return <StartPage />
       case 'web':
         return (
           <WebView
@@ -198,9 +190,6 @@ function Split({ scope, children, projectId, binding, slots }: Props) {
             toggle={toggleTree}
           />
         )
-      default:
-        if (slots?.[item.kind]) return <div className={styles.document}>{slots[item.kind]?.view}</div>
-        return <p className={styles.info}>当前会话没有此类记录。</p>
     }
   }
   return (
@@ -251,7 +240,7 @@ function Split({ scope, children, projectId, binding, slots }: Props) {
             <div className={styles.strip}>
               <div role="tablist" aria-label="工作标签" className={styles.tabs} ref={bar}>
                 {layout.tabs.map(({ id, item, temporary }) => {
-                  const label = title(item, slots)
+                  const label = title(item)
                   return (
                     <div
                       key={id}
@@ -325,7 +314,7 @@ function Split({ scope, children, projectId, binding, slots }: Props) {
                 menu={{
                   items: layout.tabs.map((t) => ({
                     key: t.id,
-                    label: t.item.kind === 'file' ? t.item.path || '项目文件' : title(t.item, slots),
+                    label: t.item.kind === 'file' ? t.item.path || '项目文件' : title(t.item),
                   })),
                   onClick: ({ key }) => select(key),
                   style: { maxWidth: '60vw', maxHeight: '55vh', overflow: 'auto' },
@@ -355,7 +344,7 @@ function Split({ scope, children, projectId, binding, slots }: Props) {
                   key={t.id}
                   hidden={t.id !== layout.active}
                   role="tabpanel"
-                  aria-label={title(t.item, slots)}
+                  aria-label={title(t.item)}
                 >
                   {viewer(t.item)}
                 </div>

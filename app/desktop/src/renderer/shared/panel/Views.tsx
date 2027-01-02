@@ -2,7 +2,6 @@ import {
   ArrowLeftOutlined,
   ArrowRightOutlined,
   CodeOutlined,
-  DiffOutlined,
   ExportOutlined,
   FolderOpenOutlined,
   GlobalOutlined,
@@ -17,7 +16,7 @@ import { usePanel } from './context'
 import styles from './Panel.module.css'
 import { type Resource, resource, webAddress } from './resources'
 
-export function StartPage({ review }: { review: boolean }) {
+export function StartPage() {
   const current = usePanel()
   const [input, setInput] = useState('')
   const { message } = App.useApp()
@@ -64,21 +63,6 @@ export function StartPage({ review }: { review: boolean }) {
           <CodeOutlined />
           系统终端<small>在独立窗口中打开</small>
         </button>
-      )}
-      {review && (
-        <button className="plain" type="button" onClick={() => panel.open({ kind: 'changes' })}>
-          <DiffOutlined />
-          会话变更<small>审阅候选修改</small>
-        </button>
-      )}
-      {review && (
-        <div>
-          {(['checks', 'disk'] as const).map((kind, i) => (
-            <Button key={kind} type="text" onClick={() => panel.open({ kind })}>
-              {['检查记录', '写入回执'][i]}
-            </Button>
-          ))}
-        </div>
       )}
       <button className="plain" type="button" onClick={() => panel.open({ kind: 'web', url: '' })}>
         <GlobalOutlined />
@@ -249,7 +233,7 @@ export function Patch({
             })}
         </pre>
       ) : (
-        <p>差异过大，请拆分后审查。</p>
+        <p>差异过大，请查看实际文件。</p>
       )}
     </div>
   )

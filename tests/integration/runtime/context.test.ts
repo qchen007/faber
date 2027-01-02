@@ -12,28 +12,37 @@ import { createClient, type Entry } from '@faber/sdk'
 function route(name: string, contextWindow = 8192): ModelRoute {
   return {
     ref: { id: crypto.randomUUID(), connectionId: crypto.randomUUID(), revision: 1, name },
-    contextWindow, outputTokens: 64,
+    contextWindow,
+    outputTokens: 64,
   }
 }
 
 function setup(file?: string) {
-  const db = new SqliteRunStore(file)
+  const db = new SqliteRunStore(file ?? ':memory:')
   const a = route('A')
   const b = route('B', 144)
-  const routes = new Map([['default', a], [a.ref.id, a], [b.ref.id, b]])
+  const routes = new Map([
+    ['default', a],
+    [a.ref.id, a],
+    [b.ref.id, b],
+  ])
   const sent: Prompt[] = []
-  const host = createDesktopHost(db, {
-    async *generate(prompt, signal) {
-      sent.push(prompt)
-      if (prompt.input === 'fail') throw new UserError('失败')
-      if (prompt.input === 'wait') {
-        yield '临时'
-        await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }))
-      }
-      yield '答' + sent.length
+  const host = createDesktopHost(
+    db,
+    {
+      async *generate(prompt, signal) {
+        sent.push(prompt)
+        if (prompt.input === 'fail') throw new UserError('失败')
+        if (prompt.input === 'wait') {
+          yield '临时'
+          await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }))
+        }
+        yield '答' + sent.length
+      },
     },
-  }, id => routes.get(id))
-  const client = createClient({ request: async command => host.request(command) })
+    (id) => routes.get(id),
+  )
+  const client = createClient({ request: async (command) => host.request(command) })
   const id = crypto.randomUUID()
   async function finish(pending: Promise<Entry>) {
     const { run } = await pending
@@ -82,7 +91,9 @@ test('首次偏好与提交原子保存，核对保留选项；重试固定原�
   expect(first.run.model).toEqual(b.ref)
   expect(db.chatState(id)?.preferences).toEqual(options.initialPreferences)
   await expect(client.start('first', id, key, { single: true })).rejects.toMatchObject({ code: 'CONFLICT' })
-  await expect(client.start('second', id, crypto.randomUUID(), options)).rejects.toMatchObject({ code: 'CONFLICT' })
+  await expect(client.start('second', id, crypto.randomUUID(), options)).rejects.toMatchObject({
+    code: 'CONFLICT',
+  })
   const second = await send('second')
   await configure('default')
   expect((await client.start('first', id, key, options)).run.runId).toBe(first.run.runId)
@@ -96,7 +107,7 @@ test('首次偏好与提交原子保存，核对保留选项；重试固定原�
   expect(sent.at(-1)?.history[0]?.assistant).toBe(first.run.text)
   const latest = await send('next')
   expect(latest.run.context?.sourceRunIds.slice(0, 2)).toEqual([replacement.run.runId, retry.run.runId])
-  expect(sent.at(-1)?.history.map(turn => turn.user)).toEqual(['first', 'second', 'later'])
+  expect(sent.at(-1)?.history.map((turn) => turn.user)).toEqual(['first', 'second', 'later'])
 })
 
 test('小窗口重算预算，单次跳过、会话关闭和重置分别生效，重试不越过起点', async () => {
@@ -106,7 +117,7 @@ test('小窗口重算预算，单次跳过、会话关闭和重置分别生效�
   await configure(b.ref.id)
   const small = await send('继续')
   expect(small.run.context?.truncated).toBe(true)
-  expect(sent.at(-1)?.history.map(t => t.user)).toEqual(['短'])
+  expect(sent.at(-1)?.history.map((t) => t.user)).toEqual(['短'])
   await expect(send('字'.repeat(500))).rejects.toMatchObject({ code: 'CONFLICT' })
   await configure('default')
   const single = await finish(client.start('单次', id, crypto.randomUUID(), { single: true }))
@@ -137,7 +148,10 @@ test('重开数据库恢复上下文和选择，删除会话同步删除所有�
   const second = await send('追问')
   const reopened = new SqliteRunStore(file)
   try {
-    expect(reopened.chatState(id)).toMatchObject({ preferences: { model: b.ref.id }, contextStartTaskId: old.task.taskId })
+    expect(reopened.chatState(id)).toMatchObject({
+      preferences: { model: b.ref.id },
+      contextStartTaskId: old.task.taskId,
+    })
     expect(reopened.find(second.run.runId)?.run.context?.sourceRunIds).toEqual([first.run.runId])
     reopened.workspace({ type: 'deleteChat', id })
   } finally {

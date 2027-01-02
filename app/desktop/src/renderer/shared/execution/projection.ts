@@ -34,8 +34,15 @@ function describe(a: Activity): Item {
         files: [{ path: a.path, line: a.start }],
         note: a.start === a.end ? `第 ${a.start} 行` : `第 ${a.start}–${a.end} 行`,
       }
+    case 'command':
+      return {
+        kind,
+        title: '执行命令',
+        tone: a.exitCode === 0 ? 'success' : 'error',
+        note: `退出码 ${a.exitCode} · ${duration(a.duration)}`,
+      }
     case 'change':
-      return { kind, title: a.reverse ? '生成反向差异' : '拟修改', files: a.files, changeId: a.changeId }
+      return { kind, title: '已修改', files: a.files, changeId: a.changeId }
     case 'check':
       return {
         kind,
@@ -90,7 +97,6 @@ function fromProgress(p: Progress): Item | undefined {
       tone: result === 'passed' ? 'success' : 'error',
     }
   }
-  if (d.startsWith('生成候选 · ')) return { kind: 'change', title: d.replace('生成候选 · ', '拟修改 ') }
   if (!d.startsWith('已完成 · ')) return
   const action = d.slice('已完成 · '.length)
   switch (action) {
@@ -105,7 +111,7 @@ function fromProgress(p: Progress): Item | undefined {
     case '运行 JavaScript 语法检查？':
       return { kind: 'action', title: '运行 JavaScript 语法检查' }
   }
-  if (/^(使用资料 |写回 · |撤销 · |允许修改已选文件 )/.test(action))
+  if (/^(使用资料 |允许修改已选文件 )/.test(action))
     return { kind: 'action', title: action.replace('允许修改已选文件', '已修改所选文件').replace(/？$/, '') }
 }
 
@@ -158,6 +164,13 @@ export function groupLabel(steps: Step[]) {
     }
     return Array.from(counts, ([name, count]) => `${name} ${count} 次`).join('，')
   }
+  if (first.kind === 'command')
+    return (
+      '执行命令 ' +
+      steps.length +
+      ' 次 · ' +
+      (steps.every((s) => s.tone === 'success') ? '成功' : '有命令未成功')
+    )
   if (first.kind === 'check') return `运行检查 ${steps.length} 次 · ${summarize(steps).text}`
   return summarize(steps).text
 }
@@ -228,10 +241,7 @@ export function summarize(steps: Step[]) {
   const change = steps.findLast((s) => s.kind === 'change')
   const checks = new Map<string, Step>()
   for (const step of steps) {
-    if (
-      step.kind === 'check' &&
-      (!change || (step.key > change.key && (!step.check || step.check.changeId === change.changeId)))
-    )
+    if (step.kind === 'check' && (!change || step.key > change.key))
       checks.set(step.files?.[0]?.path ?? String(step.key), step)
   }
   const failed = [...checks.values()].find((s) => s.tone === 'error')
@@ -240,7 +250,12 @@ export function summarize(steps: Step[]) {
   ]
   const names = paths.map((p) => p.split('/').at(-1))
   const summary: string[] = []
-  if (change) summary.push(change.files ? `${change.title} ${change.files.length} 个文件` : change.title)
+  if (change)
+    summary.push(
+      change.files
+        ? `${change.title} ${new Set(steps.flatMap((s) => (s.kind === 'change' ? (s.files?.map((f) => f.path) ?? []) : []))).size} 个文件`
+        : change.title,
+    )
   else if (paths.length) {
     const short = paths.length <= 2 && new Set(names).size === names.length && names.join('').length <= 42
     summary.push(short ? `已阅读 ${names.join(' 和 ')}` : `已阅读 ${paths.length} 个文件`)
@@ -254,11 +269,8 @@ export function summarize(steps: Step[]) {
   else if (change && steps.some((s) => s.kind === 'check')) summary.push('修改后未复测')
   const last = steps.at(-1)
   if (!summary.length && last) {
-    const writes = steps.filter((s) => s.title.startsWith('写回 · ') || s.title.startsWith('撤销 · '))
     const sources = steps.filter((s) => s.title.startsWith('使用资料 '))
-    if (writes.length)
-      summary.push(`${writes[0]?.title.startsWith('撤销') ? '已撤销' : '已写回'} ${writes.length} 个文件`)
-    else if (sources.length) summary.push(`已使用 ${sources.length} 段资料`)
+    if (sources.length) summary.push(`已使用 ${sources.length} 段资料`)
     else summary.push(steps.length === 1 ? last.title : `已执行 ${steps.length} 项操作`)
   }
   return { text: summary.join(' · '), failed }
@@ -270,14 +282,10 @@ export function currentAction(run: Run) {
   if (a.phase === 'paused') return '已暂停'
   if (a.approvalId) return a.detail.replace(/^等待审批 · /, '')
   const title = a.detail.replace(/^(执行|已核准) · /, '').replace(/？$/, '')
-  if (a.spec.mode === 'export') return '正在导出草稿'
+  if (a.spec.export) return '正在导出草稿'
   if (a.phase === 'verifying') return '正在核对结果'
   if (a.phase === 'generating') return a.tools ? '正在分析结果' : '正在生成回复'
-  if (
-    /^(读取|浏览|搜索|生成候选修改|查看候选差异|核对目标文件|写回 · |撤销 · |在独立副本运行检查|运行 JavaScript)/.test(
-      title,
-    )
-  )
+  if (/^(读取|浏览|搜索|核对目标文件|写回 · |撤销 · |在独立副本运行检查|运行 JavaScript)/.test(title))
     return `正在${title}`
   if (!run.model) return '正在核对文件'
   return a.tools ? '正在分析结果' : '正在准备回复'

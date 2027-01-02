@@ -1,6 +1,8 @@
 # Faber 产品与系统架构
 
-桌面端以会话组织所有任务，统一管理历史、权限、事件和回执。Host 按会话所属项目和模型能力选择工具。候选、检查、写回及恢复仍按任务和版本区分。实现与验证边界见 [W1–W5 实施记录](./Faber-Implementation.md#会话与项目文件-w1w5)，执行机制见[项目文件与变更管理](./Faber-Project-Files.md)。以下章节保留早期聊天版本的架构与取舍。
+桌面端以会话组织所有任务。[RuntimeHost](./packages/runtime/src/host/index.ts) 解析会话偏好、项目绑定与附件授权，[Agent 驱动器](./app/desktop/src/runtime/bootstrap/agent-driver.ts) 统一处理模型请求、工具结果与最终交付。模型协议只影响可用工具和生成方式。斜杠命令及定时任务使用已有的本地处理器。
+
+[权限策略](./packages/actions/src/policy/evaluate.ts) 区分仅可查看、项目内修改和完全权限。文件工具复核真实目标，命令执行器区分 Windows 隔离副本与本机命令。允许的操作在同次运行中执行，按运行与步骤保存回执、差异和输出。SQLite 使用本机数据库。详见[实现核查](./Faber-Implementation.md)。下文保留早期设计与取舍，涉及旧审查和存储模式的内容仅供追溯。
 
 [当前功能与使用方法](./README.md) · [目录与依赖](./Faber-Directory.md) · [实现核查](./Faber-Implementation.md) · [开发计划](./Faber-Development-Plan.md)
 

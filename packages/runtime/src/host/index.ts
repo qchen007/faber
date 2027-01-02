@@ -1,10 +1,17 @@
-import { type StartOptions, isActive, UserError, type Task, type Schedule } from '../domain'
+import {
+  defaultPermission,
+  type StartOptions,
+  isActive,
+  UserError,
+  type Task,
+  type Schedule,
+} from '../domain'
 import { RunEvents } from '../events'
 import { revise } from '@faber/artifacts'
 import type { Executor } from '../ports/executor'
 import { sameSubmission, type HostRequest, type HostResult, type Submission } from './requests'
 import type { RunStore } from '../ports/run-store'
-import { workRequest, startWork } from './workbench'
+import { workRequest } from './workbench'
 import { RunManager } from './runs/run-manager'
 import { markInterrupted } from './recovery'
 
@@ -29,27 +36,28 @@ export class RuntimeHost {
       case 'bindDirectory':
       case 'unbindWorkspace':
       case 'listTasks':
-      case 'readTask':
       case 'readStepResult':
-      case 'readChange':
-      case 'continueTask':
-      case 'reviewChange':
-      case 'applyChangeSet':
-      case 'inspectChange':
-      case 'reverseChange':
         try {
-          return workRequest(this.store, this.manager, command)
+          return workRequest(this.store, command)
         } catch (error) {
-          return { kind: 'error', code: 'CONFLICT',
-            message: error instanceof UserError ? error.message : '项目操作不可用，请刷新后核对。' }
+          return {
+            kind: 'error',
+            code: 'CONFLICT',
+            message: error instanceof UserError ? error.message : '项目操作不可用，请刷新后核对。',
+          }
         }
       case 'exportRevision':
       case 'pause':
       case 'resume':
       case 'reconcileCall':
-        try { return this.manager.control(command) }
-        catch (error) {
-          return { kind: 'error', code: 'CONFLICT', message: error instanceof UserError ? error.message : '操作已失效，请刷新。' }
+        try {
+          return this.manager.control(command)
+        } catch (error) {
+          return {
+            kind: 'error',
+            code: 'CONFLICT',
+            message: error instanceof UserError ? error.message : '操作已失效，请刷新。',
+          }
         }
       case 'workspace': {
         const change = command.change
@@ -57,7 +65,18 @@ export class RuntimeHost {
           return { kind: 'error', code: 'CONFLICT', message: '请选择可用的本地命令，并填写创建名称。' }
         }
         try {
-          return { kind: 'workspace', workspace: this.store.workspace(change) }
+          const workspace = this.store.workspace(change)
+          if (change?.type === 'configureChat') {
+            const next =
+              change.preferences.permission ?? defaultPermission(this.store.chatState(change.id)?.projectId)
+            for (const { task, run } of this.store.unfinished()) {
+              if (task.sessionId !== change.id || !run.agent) continue
+              const current = run.agent.permission ?? 'read'
+              if ((current === 'full' && next !== 'full') || (current === 'project' && next === 'read'))
+                this.manager.cancel(run, '权限已降低，已停止当前操作。请核对已产生的修改。')
+            }
+          }
+          return { kind: 'workspace', workspace }
         } catch (error) {
           if (error instanceof UserError) return { kind: 'error', code: 'CONFLICT', message: error.message }
           throw error
@@ -68,7 +87,7 @@ export class RuntimeHost {
       case 'conversation':
         return { kind: 'history', entries: this.store.conversation(command.sessionId) }
       case 'describe':
-        return { kind: 'description', commands: [...this.executor.suggestions], persistent: this.store.persistent }
+        return { kind: 'description', commands: [...this.executor.suggestions] }
       case 'history':
         return { kind: 'history', entries: this.store.history() }
       case 'start':
@@ -121,7 +140,10 @@ export class RuntimeHost {
     for (const item of this.store.schedules()) {
       const slot = item.enabled && due(item)
       if (!slot || (item.lastSlot && item.lastSlot >= slot) || !this.canSchedule(item.command)) continue
-      this.submit({ type: 'start', sessionId: item.id, input: item.command, requestId: crypto.randomUUID() }, slot)
+      this.submit(
+        { type: 'start', sessionId: item.id, input: item.command, requestId: crypto.randomUUID() },
+        slot,
+      )
     }
   }
 
@@ -142,44 +164,31 @@ export class RuntimeHost {
       if (isActive(latest.run.status)) {
         return { kind: 'error', code: 'CONFLICT', message: '任务正在运行。' }
       }
-      const spec=latest.run.agent?.spec
-      if (spec?.mode === 'coding') return { kind: 'error', code: 'CONFLICT', message: '请在原会话中重新发送消息。' }
-      if (spec?.mode==='agent') {
-        if (spec.patch || latest.run.agent?.permission === 'full' || latest.run.agent?.outcome==='unknown') {
-          return {kind:'error',code:'CONFLICT',message:'请先核对写入情况，修改文件需要重新提交任务。'}
+      const spec = latest.run.agent?.spec
+      if (spec) {
+        if (spec.export || latest.run.agent?.hasEffects || latest.run.agent?.outcome === 'unknown')
+          return { kind: 'error', code: 'CONFLICT', message: '请先核对已执行的操作，再发送新请求。' }
+        if ((command.selectionIds?.length ?? 0) !== spec.selectionIds.length)
+          return { kind: 'error', code: 'CONFLICT', message: '请重新选择对应数量的资料。' }
+        retryOptions = {
+          selectionIds: command.selectionIds,
+          deliverable: spec.deliverable,
+          allowPartial: spec.allowPartial,
         }
-        if (!command.selectionIds || command.selectionIds.length!==spec.selectionIds.length)
-          return {kind:'error',code:'CONFLICT',message:'请重新选择对应数量的资料。'}
-        retryOptions={...spec,selectionIds:command.selectionIds}
-      } else if(command.selectionIds) return {kind:'error',code:'CONFLICT',message:'此任务不接受资料。'}
+      } else if (command.selectionIds)
+        return { kind: 'error', code: 'CONFLICT', message: '此任务不接受资料。' }
       task = latest.task
     } else {
-      task = { taskId: crypto.randomUUID(), sessionId: command.sessionId, input: command.input, createdAt: Date.now() }
+      task = {
+        taskId: crypto.randomUUID(),
+        sessionId: command.sessionId,
+        input: command.input,
+        createdAt: Date.now(),
+      }
     }
     try {
       const options = command.type === 'start' ? command.options : retryOptions
-      if (options?.mode === 'coding')
-        return startWork(this.store, this.manager, task, command.requestId, options, options)
-      // Local commands and explicitly selected attachments have their own execution paths.
-      if (options?.mode !== 'agent' && !task.input.trimStart().startsWith('/')) {
-        const chat = this.store.chatState(task.sessionId)
-        const projectId = chat ? chat.projectId : options?.initialProjectId
-        if (projectId) {
-          if (command.type === 'retry')
-            throw new UserError('会话现已关联项目，请重新发送消息以读取当前目录。')
-          const binding = this.store.work?.binding(projectId)
-          if (!binding) throw new UserError('项目未绑定目录，请在项目页绑定文件夹后再发送。')
-          if (!this.executor.agent) throw new UserError('项目 Agent 未启用，无法读取项目。')
-          const preferences = chat?.preferences ?? options?.initialPreferences
-          const route = this.executor.currentModel?.(preferences?.model ?? 'default')
-          if (!route) throw new UserError('请为项目选择可用的模型。')
-          return startWork(this.store, this.manager, task, command.requestId, options, {
-            bindingId: binding.bindingId, generation: binding.generation, modelId: route.ref.id,
-          })
-        }
-      }
-      const entry = this.manager.enqueue(task, command.requestId, command.type, slot,
-        options)
+      const entry = this.manager.enqueue(task, command.requestId, command.type, slot, options)
       return { kind: 'entry', entry }
     } catch (error) {
       if (error instanceof UserError) return { kind: 'error', code: 'CONFLICT', message: error.message }
