@@ -17,7 +17,7 @@ test('同一会话完成问答、直接写入、隔离检查、追问和重启�
     join(root, 'sum.test.ts'),
     "import {add} from './sum'; test('计算',()=>{if(add(1)!==3) throw Error('bad sum')})",
   )
-  writeFileSync(join(root, '.env'), 'NEVER_SEND')
+  writeFileSync(join(root, '.hidden'), 'NEVER_SEND')
   const requests: string[] = []
   const calls = [
     ['search', { query: 'add' }],
@@ -139,13 +139,14 @@ test('同一会话完成问答、直接写入、隔离检查、追问和重启�
         await editor.fill('修复问题前应该先做什么？')
         await click('发送')
         await page.getByText('先确认预期结果。').waitFor()
-        await page
-          .getByRole('article')
-          .last()
-          .locator('summary')
-          .filter({ hasText: '读取文件 2 次' })
-          .waitFor()
-        expect(requests[0]).toContain('sum-demo')
+        const raw = requests[0]
+        if (!raw) throw Error('缺少首个模型请求')
+        const first = JSON.parse(raw)
+        const body = first.messages.at(-1).content as string
+        expect(body).toContain(root)
+        expect(body).not.toContain('sum-demo')
+        expect(body).not.toContain('用于演示加法和自动化测试')
+        expect(requests[0]).not.toContain('NEVER_SEND')
         await editor.fill('修复加法并测试')
         await click('发送')
         await page

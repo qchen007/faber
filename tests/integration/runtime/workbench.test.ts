@@ -282,13 +282,13 @@ test('目录绑定跨重启保留，更换和解除目录立即使旧任务失�
   expect(f.chats).toHaveLength(1)
 })
 
-test('首次请求携带当前分支、目录和真实项目文件，零模型工具调用也有证据，不会传输隐藏文件或宿主路径', async () => {
+test('首轮请求只发送项目目录路径，不预读文件内容，模型按需读取后才进入请求', async () => {
   const f = setup()
   mkdirSync(join(f.path, '.git'))
   writeFileSync(join(f.path, '.git', 'HEAD'), 'ref: refs/heads/old\n')
   writeFileSync(join(f.path, 'README.md'), '# Atlas\nA map editor\n' + 'long '.repeat(20000))
   writeFileSync(join(f.path, 'package.json'), '{"name":"atlas-demo","scripts":{"dev":"vite"}}')
-  writeFileSync(join(f.path, '.env'), 'NEVER_SEND')
+  writeFileSync(join(f.path, '.hidden'), 'NEVER_SEND')
   writeFileSync(join(f.path, '.gitignore'), 'README.private.md\n')
   writeFileSync(join(f.path, 'README.private.md'), 'IGNORE_ME')
   mkdirSync(join(f.path, 'src'))
@@ -297,38 +297,41 @@ test('首次请求携带当前分支、目录和真实项目文件，零模型�
   await f.client.workspace({ type: 'saveProject', project: { id: f.projectId, name: '地图库' } })
   writeFileSync(join(f.path, '.git', 'HEAD'), 'ref: refs/heads/feature/maps\n')
   const session = id()
-  const run = await f.finish(
+  const first = await f.finish(
     await f.client.start('项目介绍', session, id(), { initialProjectId: f.projectId }),
   )
-  expect(run.agent).toMatchObject({ tools: 0, outcome: 'complete', spec: { binding: expect.any(Object) } })
+  expect(first.agent).toMatchObject({ tools: 0, outcome: 'complete', spec: { binding: expect.any(Object) } })
   expect(f.chats).toHaveLength(0)
   const msg = JSON.parse(f.sent[0]!).messages
   expect(msg[0].content).not.toContain('Atlas')
   const body = msg.at(-1).content
-  for (const expected of [
-    '地图库',
-    'feature/maps',
-    'src/',
-    'README.md',
-    'A map editor',
-    'atlas-demo',
-    '项目介绍',
-  ])
-    expect(body).toContain(expected)
-  expect(body).not.toContain(f.path)
-  expect(body).not.toMatch(/NEVER_SEND|IGNORE_ME|README.private|\.env|private-snippet/)
-  expect(Buffer.byteLength(body)).toBeLessThan(7000)
+  expect(body).toContain(f.path)
+  expect(body).toContain('项目介绍')
+  expect(body).not.toContain('Atlas')
+  expect(body).not.toContain('atlas-demo')
+  expect(body).not.toContain('feature/maps')
+  expect(body).not.toMatch(/NEVER_SEND|IGNORE_ME|README\.private|\.hidden/)
+  expect(Buffer.byteLength(body)).toBeLessThan(2000)
   expect(
-    (await f.client.events(run.runId)).flatMap((e) => (e.activity?.kind === 'read' ? [e.activity.path] : [])),
-  ).toEqual(['README.md', 'package.json'])
+    (await f.client.events(first.runId)).flatMap((e) => (e.activity ? [e.activity.kind] : [])),
+  ).toEqual([])
   expect(readFileSync(f.db!).includes(Buffer.from('A map editor'))).toBe(false)
-  writeFileSync(join(f.path, 'README.md'), 'Current overview')
-  await f.finish(await f.client.start('再介绍一下', session))
-  expect(f.sent.at(-1)).toContain('Current overview')
-  expect(f.sent.at(-1)).not.toContain('A map editor')
+
+  f.calls.push(['read', { path: 'README.md' }])
+  const second = await f.finish(await f.client.start('读一下说明', session))
+  expect(second.agent?.outcome).toBe('complete')
+  expect(f.sent[1]).not.toContain('A map editor')
+  expect(f.sent[2]).toContain('A map editor')
+  expect(f.sent[2]).not.toMatch(/NEVER_SEND|IGNORE_ME/)
+  expect(
+    (await f.client.events(second.runId)).flatMap((e) =>
+      e.activity?.kind === 'read' ? [e.activity.path] : [],
+    ),
+  ).toEqual(['README.md'])
+  expect(readFileSync(f.db!).includes(Buffer.from('A map editor'))).toBe(false)
 })
 
-test('默认 8K 窗口首轮能容纳项目概况和全部工具，手动输出上限保持不变', async () => {
+test('默认 8K 窗口首轮不预读大文件也能容纳全部工具，手动输出上限保持不变', async () => {
   const model = createModel('glm-5.3-flash')
   const f = setup(modelLimits(model).contextWindow)
   writeFileSync(join(f.path, 'README.md'), 'Sample project description'.repeat(1500))
@@ -347,29 +350,36 @@ test('默认 8K 窗口首轮能容纳项目概况和全部工具，手动输出�
   const input = JSON.parse(f.sent[0]!)
   expect(input.tools).toHaveLength(6)
   const request = prepareRequest(config, model, input)
-  expect(request.body).toContain('Sample project')
-  expect(request.body).toContain('small-window')
+  const prepared = JSON.parse(request.body)
+  expect(prepared.messages.at(-1).content).toContain(f.path)
+  expect(request.body).not.toContain('Sample project')
+  expect(request.body).not.toContain('small-window')
   expect(JSON.parse(request.body).max_tokens).toBe(modelLimits(model, true).outputTokens)
   model.parameters.maxOutputTokens = 1000
   expect(JSON.parse(prepareRequest(config, model, input).body).max_tokens).toBe(1000)
 })
 
-test('没有 README 时主动查看入口，空项目不把无依据的回答当作项目介绍', async () => {
+test('不预读项目文件，模型可直接回答或按需读取，忽略文件仍不可读', async () => {
   const f = setup()
   await f.bind()
   const start = () => f.client.start('项目介绍', id(), id(), { initialProjectId: f.projectId })
-  expect((await f.finish(await start())).agent?.outcome).toBe('complete')
-  expect(f.sent[0]).toContain('private-snippet')
+  const direct = await f.finish(await start())
+  expect(direct.agent?.outcome).toBe('complete')
+  expect(direct.text).toBe('完成')
+  expect(f.sent[0]).not.toContain('private-snippet')
   writeFileSync(join(f.path, '.gitignore'), 'main.ts\n')
-  const empty = await f.finish(await start())
-  expect(empty.agent?.outcome).toBe('partial')
-  expect(empty.text).toContain('证据不足')
-  expect(f.sent[1]).not.toContain('private-snippet')
-  mkdirSync(join(f.path, 'src'))
-  writeFileSync(join(f.path, 'src', 'calculator.ts'), 'export function add() {}')
-  expect((await f.finish(await start())).agent?.outcome).toBe('complete')
-  expect(f.sent[2]).toContain('src/calculator.ts')
-  expect(f.sent[2]).toContain('export function add')
+  f.calls.push(['read', { path: 'main.ts' }])
+  const ignored = await f.finish(await start())
+  expect(ignored.agent?.outcome).toBe('partial')
+  expect(ignored.text).not.toContain('证据不足')
+  expect(f.sent.at(-1)).not.toContain('private-snippet')
+  expect(f.sent.at(-1)).toContain('SKIPPED')
+  writeFileSync(join(f.path, '.gitignore'), 'other.txt\n')
+  f.calls.push(['read', { path: 'main.ts' }])
+  const read = await f.finish(await start())
+  expect(read.agent?.outcome).toBe('complete')
+  expect(f.sent.at(-2)).not.toContain('private-snippet')
+  expect(f.sent.at(-1)).toContain('private-snippet')
 })
 
 test('项目目录丢失或同名替换时明确失败，不把新目录或普通聊天发给模型', async () => {

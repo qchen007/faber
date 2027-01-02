@@ -7,7 +7,6 @@ import { ActionError, fingerprint, UnknownEffect, type ActionGate, type Effect }
 import { UserError, type AgentExecution, type WorkStore, type WorkStep } from '@faber/runtime'
 import { ProgressGuard, type ToolIntent } from '@faber/kernel'
 import { WorkspaceFiles, operations } from '@builtin/tools/workspace/files'
-import { needsProjectEvidence, projectOverview } from '@builtin/tools/workspace/overview'
 import { capture, verifyRoot, safePath } from '@builtin/tools/workspace/tree'
 import { applySet } from '@builtin/tools/workspace/write-set'
 import { projectCheck } from '@faber/adapters/sandbox/runners/project'
@@ -39,8 +38,6 @@ export async function workspaceTools(
   ctx: AgentExecution,
   gate: ActionGate,
   work: WorkStore | undefined,
-  input: string,
-  extraBytes: number,
 ) {
   const { run, signal, report } = ctx
   const { permission, spec } = run.agent!
@@ -113,38 +110,16 @@ export async function workspaceTools(
       evidence: (result) => hash(result),
     })
   }
-  let context = ''
   let tree: WorkspaceFiles | undefined
   let revision = 0
-  const requiresFiles = needsProjectEvidence(input)
-  let reads = 0
   if (root) {
-    const budget = Math.max(
-      0,
-      (run.context?.contextWindow ?? 0) -
-        (ctx.outputTokens ?? 4096) -
-        Buffer.byteLength(JSON.stringify(definitions) + input) -
-        2000 -
-        extraBytes,
-    )
-    const overview = await invoke(
-      'overview',
-      'project-context',
-      'read',
-      '查看项目概况',
-      root.identity,
-      'overview',
-      () => projectOverview(root, requiresFiles, budget, signal),
-    ).catch(() => {
+    await verifyRoot(root).catch(() => {
       throw new UserError('项目目录无法读取，请检查绑定目录。')
     })
-    reads = overview.sources.length
-    for (const source of overview.sources) record('读取 ' + source.path, { kind: 'source', source })
-    context =
-      'Project JSON\n' +
-      JSON.stringify({ ...overview.summary, excerpts: overview.excerpts }) +
-      '\n\nUser request\n'
   }
+  const context = root
+    ? 'Project directory: ' + root.path.replace(/[\p{Cc}\p{Cf}]/gu, ' ') + '\n\nUser request\n'
+    : ''
   async function execute(call: ToolIntent, key: string) {
     const name = names.find((n) => n === call.name)
     if (!name) {
@@ -348,7 +323,6 @@ export async function workspaceTools(
     return invoke(key, 'project-' + name, 'read', '读取项目', root.identity, request, async () => {
       if (name === 'read') {
         const source = files.read(operations.read.parse(args))
-        reads++
         record('读取 ' + source.path, { kind: 'source', source })
         return source
       }
@@ -378,7 +352,6 @@ export async function workspaceTools(
       const name = relative(root.path, path).replaceAll('\\', '/')
       return safePath(name) ? name : undefined
     },
-    needsEvidence: () => !!root && requiresFiles && !reads && !summaries.length,
     async call(call: ToolIntent, key: string) {
       try {
         return await execute(call, key)
