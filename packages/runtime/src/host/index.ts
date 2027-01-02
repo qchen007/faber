@@ -30,6 +30,7 @@ export class RuntimeHost {
       case 'unbindWorkspace':
       case 'listTasks':
       case 'readTask':
+      case 'readStepResult':
       case 'readChange':
       case 'continueTask':
       case 'reviewChange':
@@ -142,7 +143,7 @@ export class RuntimeHost {
         return { kind: 'error', code: 'CONFLICT', message: '任务正在运行。' }
       }
       const spec=latest.run.agent?.spec
-      if (spec?.mode === 'coding') return { kind: 'error', code: 'CONFLICT', message: '请在原会话中从检查点继续任务。' }
+      if (spec?.mode === 'coding') return { kind: 'error', code: 'CONFLICT', message: '请在原会话中重新发送消息。' }
       if (spec?.mode==='agent') {
         if (spec.patch || latest.run.agent?.permission === 'full' || latest.run.agent?.outcome==='unknown') {
           return {kind:'error',code:'CONFLICT',message:'请先核对写入情况，修改文件需要重新提交任务。'}

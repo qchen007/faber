@@ -1,4 +1,10 @@
-import { elapsed, projectSteps, summarize } from '@desktop/renderer/shared/execution/projection'
+import {
+  elapsed,
+  groupLabel,
+  projectSteps,
+  projectTimeline,
+  summarize,
+} from '@desktop/renderer/shared/execution/projection'
 import {
   initialLayout,
   navigateWeb,
@@ -124,4 +130,36 @@ test('没有真实步骤时不堆叠模型状态，耗时截至首次终态', ()
   ]
   expect(projectSteps(events)).toEqual([])
   expect(elapsed(events)).toBe('8 秒')
+})
+
+test('中间回复分隔工具组，同一路径的实际读取、审批与推理轮次均保留', () => {
+  const read = { kind: 'read' as const, path: 'main.ts', start: 1, end: 2 }
+  const first = step(6, '等待审批 · 检查', 2, 'approval')
+  const approved = step(7, '已核准 · 检查', 2)
+  const { blocks } = projectTimeline([
+    { ...step(1, '模型响应'), modelOutput: { text: '准备检查', reasoned: true } },
+    {
+      ...step(2, '搜索'),
+      activity: { kind: 'search', target: 'add', count: 0, offset: 0, more: false, matches: [] },
+    },
+    { ...step(3, '读取'), activity: read },
+    { ...step(4, '再次读取'), activity: read },
+    { ...step(5, '模型响应', 2), modelOutput: { text: '已检查实现', reasoned: false } },
+    { ...first, progress: first.progress && { ...first.progress, callId: 'check' } },
+    { ...approved, progress: approved.progress && { ...approved.progress, callId: 'check' } },
+    step(8, '检查 main.ts · passed', 2),
+    { ...step(9, '模型响应', 3), modelOutput: { text: '', reasoned: true } },
+  ])
+  expect(blocks.map((b) => b.kind)).toEqual([
+    'message',
+    'reasoning',
+    'tools',
+    'message',
+    'approval',
+    'tools',
+    'reasoning',
+  ])
+  const group = blocks[2]
+  expect(group?.kind === 'tools' && groupLabel(group.steps)).toBe('搜索代码 1 次，读取文件 2 次')
+  expect(blocks[4]).toMatchObject({ title: '检查' })
 })

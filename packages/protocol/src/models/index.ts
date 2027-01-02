@@ -24,7 +24,9 @@ export {
 
 export const modelsChannel = 'faber:models:v1'
 export const progressChannel = 'faber:progress:v1'
-export const modelProgress = z.strictObject({ runId: z.uuid(), text: z.string().max(1_000_000) })
+export const modelProgress = z.strictObject({
+  runId: z.uuid(), text: z.string().max(1_000_000), paused: z.boolean().optional(),
+})
 export type ModelProgress = z.infer<typeof modelProgress>
 const saved = { id: z.uuid(), revision: z.int().positive() }
 const write = {
@@ -50,6 +52,7 @@ export const modelCommand = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('deleteModel'), ...saved, modelId: z.uuid() }),
   z.strictObject({ type: z.literal('setDefault'), modelId: z.uuid().nullable() }),
   z.strictObject({ type: z.literal('progress'), runId: z.uuid() }),
+  z.strictObject({ type: z.literal('setGenerationPaused'), runId: z.uuid(), paused: z.boolean() }),
 ])
 export type ModelCommand = z.infer<typeof modelCommand>
 export const modelResponse = z.discriminatedUnion('kind', [

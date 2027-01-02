@@ -6,15 +6,14 @@ import {
   ExportOutlined,
   FolderOpenOutlined,
   GlobalOutlined,
-  ReadOutlined,
   ReloadOutlined,
 } from '@ant-design/icons'
 import { createPatch } from '@faber/artifacts'
-import type { ChangeSet, Entry } from '@faber/sdk'
+import type { ChangeSet } from '@faber/sdk'
 import { App, Button, Input } from 'antd'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { client } from '../../state/client'
-import { ResourceText, usePanel } from './context'
+import { usePanel } from './context'
 import styles from './Panel.module.css'
 import { type Resource, resource, webAddress } from './resources'
 
@@ -60,9 +59,6 @@ export function StartPage({ review }: { review: boolean }) {
         <FolderOpenOutlined /> {panel.target ? '项目文件' : '选择本地预览目录'}
         <small>文件树与只读预览</small>
       </button>
-      <button className="plain" type="button" onClick={() => panel.open({ kind: 'log' })}>
-        <ReadOutlined /> Agent 输出<small>查看执行记录</small>
-      </button>
       {panel.target && (
         <button className="plain" type="button" disabled={opening} onClick={() => void terminal()}>
           <CodeOutlined />
@@ -77,9 +73,9 @@ export function StartPage({ review }: { review: boolean }) {
       )}
       {review && (
         <div>
-          {(['checks', 'sources', 'disk'] as const).map((kind, i) => (
+          {(['checks', 'disk'] as const).map((kind, i) => (
             <Button key={kind} type="text" onClick={() => panel.open({ kind })}>
-              {['检查记录', '源码证据', '写入回执'][i]}
+              {['检查记录', '写入回执'][i]}
             </Button>
           ))}
         </div>
@@ -183,50 +179,6 @@ export function WebView({
           隔离预览 · 如网站限制嵌入，请使用右上角的系统浏览器。地址栏显示请求的地址。
         </div>
       )}
-    </div>
-  )
-}
-
-function LogEntry({ entry }: { entry: Entry }) {
-  const { run } = entry
-  const [lines, setLines] = useState<string[]>([])
-  useEffect(() => {
-    let live = true
-    if (!run.sequence) return
-    void client
-      .events(run.runId, 0)
-      .then((events) => {
-        if (live)
-          setLines(events.flatMap((e) => (e.progress?.detail ? [`${e.sequence}  ${e.progress.detail}`] : [])))
-      })
-      .catch(() => {
-        if (live) setLines(['无法读取运行记录'])
-      })
-    return () => {
-      live = false
-    }
-  }, [run.runId, run.sequence])
-  return (
-    <div>
-      <strong>
-        {new Date(run.updatedAt).toLocaleTimeString()} · {run.status}
-        {run.agent &&
-          !!run.agent.turn &&
-          ` · 第 ${run.agent.turn} 轮 · ${run.agent.tools} 次工具请求 · ${run.agent.tokens} Token`}
-      </strong>
-      <pre>
-        <ResourceText text={lines.join('\n') || run.text || '尚无输出'} />
-      </pre>
-    </div>
-  )
-}
-export function LogView({ turns }: { turns: Entry[] }) {
-  return (
-    <div className={styles.log}>
-      <h3>Agent 输出 · 只读</h3>
-      {turns.length
-        ? turns.slice(-30).map((entry) => <LogEntry key={entry.run.runId} entry={entry} />)
-        : '暂无执行记录'}
     </div>
   )
 }

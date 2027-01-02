@@ -8,6 +8,20 @@
 }
 .timeline summary {
   cursor: pointer;
+  list-style: none;
+}
+.message {
+  color: var(--text);
+  margin: 16px 0 10px;
+}
+.message:first-child {
+  margin-top: 0;
+}
+.granted {
+  margin: 8px 0;
+}
+.flow {
+  margin-left: 8px;
 }
 .flow > summary {
   display: flex;
@@ -17,13 +31,15 @@
   max-width: 100%;
   min-height: 28px;
   padding: 3px 0;
-  list-style: none;
 }
-.flow > summary > :first-child {
+.flow > summary > :first-child,
+.result > summary > :last-child {
   font-size: 0.78em;
   flex: none;
+  transition: transform 120ms;
 }
-.flow[open] > summary > :first-child {
+.flow[open] > summary > :first-child,
+.result[open] > summary > :last-child {
   transform: rotate(90deg);
 }
 .flow time {
@@ -40,12 +56,35 @@
   margin: 0;
   padding: 0;
 }
-.steps > button {
-  padding: 4px 0;
-  font-size: 0.92em;
+.snapshot {
+  margin: 7px 0 4px;
+  padding: 10px 12px;
+  background: var(--codeBackground);
+  color: var(--text);
+  border-radius: 9px;
+  overflow: auto;
+  max-height: min(38vh, 320px);
+  overscroll-behavior: contain;
 }
-.steps .log {
-  margin-left: 23px;
+.snapshot pre {
+  margin: 0;
+  white-space: pre;
+  font: var(--codeSize) / 1.65 var(--codeFont);
+  tab-size: 2;
+}
+.source {
+  display: flex;
+  gap: 12px;
+}
+.source > :first-child {
+  user-select: none;
+  text-align: right;
+  color: var(--muted);
+}
+.snapshot > :is(small, button) {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
 }
 .row {
   display: grid;
@@ -61,6 +100,10 @@
   gap: 2px 9px;
   flex-wrap: wrap;
   min-width: 0;
+}
+.result > summary {
+  width: fit-content;
+  max-width: 100%;
 }
 .file {
   color: var(--text);
@@ -117,8 +160,7 @@
   margin-right: auto;
   color: var(--text);
 }
-.timeline summary:hover,
-.steps > button:hover {
+.timeline summary:hover {
   color: var(--text);
 }
 .stats > span,
@@ -129,9 +171,4 @@
 .row[data-tone="error"] > span,
 .row[data-tone="error"] small {
   color: var(--error);
-}
-@container (max-width: 400px) {
-  .body small {
-    flex-basis: 100%;
-  }
 }

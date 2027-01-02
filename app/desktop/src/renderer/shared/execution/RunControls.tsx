@@ -1,4 +1,4 @@
-import { LoadingOutlined, RedoOutlined, StopOutlined } from '@ant-design/icons'
+import { LoadingOutlined, RedoOutlined } from '@ant-design/icons'
 import { type Entry, isActive } from '@faber/sdk'
 import { App, Button } from 'antd'
 import { client, explain } from '../../state/client'
@@ -6,12 +6,12 @@ import styles from './RunControls.module.css'
 
 interface Props {
   entry: Entry
+  paused?: boolean
   canRetry: boolean
   onRetry(taskId: string): void
-  onCancel(runId: string): void
 }
 
-export function RunControls({ entry: { task, run }, canRetry, onRetry, onCancel }: Props) {
+export function RunControls({ entry: { task, run }, paused, canRetry, onRetry }: Props) {
   const { message } = App.useApp()
   if (
     run.agent?.spec.mode === 'agent' &&
@@ -49,15 +49,11 @@ export function RunControls({ entry: { task, run }, canRetry, onRetry, onCancel 
   const active = isActive(run.status)
   return (
     <div className={styles.controls}>
-      {active && (
-        <span>
-          <LoadingOutlined /> {run.status === 'queued' ? '等待执行' : '正在执行'}
-        </span>
-      )}
       {active ? (
-        <Button size="small" icon={<StopOutlined />} onClick={() => onCancel(run.runId)}>
-          取消运行
-        </Button>
+        <span role="status">
+          {!paused && <LoadingOutlined />}{' '}
+          {paused ? '已暂停' : run.status === 'queued' ? '等待执行' : '正在执行'}
+        </span>
       ) : (
         <Button
           size="small"

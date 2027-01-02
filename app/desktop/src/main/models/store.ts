@@ -181,7 +181,7 @@ export class ModelsStore {
   async request(command: ModelCommand): Promise<ModelResponse> {
     try {
       if (command.type === 'list') return { kind: 'catalog', catalog: this.view() }
-      if (command.type === 'progress') throw new ProviderError('不支持此操作。')
+      if (command.type === 'progress' || command.type === 'setGenerationPaused') throw new ProviderError('不支持此操作。')
       if (command.type === 'test') {
         const { connection: c, key } = command
         validate(c)

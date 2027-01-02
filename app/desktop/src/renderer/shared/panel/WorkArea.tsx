@@ -1,6 +1,5 @@
 import {
   CloseOutlined,
-  CodeOutlined,
   CompassOutlined,
   CompressOutlined,
   DiffOutlined,
@@ -13,7 +12,7 @@ import {
   PlusOutlined,
   PushpinOutlined,
 } from '@ant-design/icons'
-import type { Entry, PanelTarget, Repository } from '@faber/sdk'
+import type { PanelTarget, Repository } from '@faber/sdk'
 import { App, Button, Dropdown } from 'antd'
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { client } from '../../state/client'
@@ -29,10 +28,10 @@ import {
   type Resource,
   removeResource,
 } from './resources'
-import { LogView, StartPage, WebView } from './Views'
+import { StartPage, WebView } from './Views'
 
 type Slot = { title: string; view: ReactNode }
-type Slots = Partial<Record<'changes' | 'checks' | 'sources' | 'disk', Slot>>
+type Slots = Partial<Record<'changes' | 'checks' | 'disk', Slot>>
 interface Scope {
   layout: Layout
   local?: PanelTarget
@@ -62,7 +61,6 @@ interface Props {
   children: ReactNode
   projectId?: string
   binding?: Repository
-  turns: Entry[]
   slots?: Slots
 }
 function title(item: Resource, slots?: Slots) {
@@ -73,13 +71,8 @@ function title(item: Resource, slots?: Slots) {
       return item.url ? new URL(item.url).host : '网页预览'
     case 'file':
       return item.path.split('/').at(-1) || '项目文件'
-    case 'log':
-      return 'Agent 输出'
     default:
-      return (
-        slots?.[item.kind]?.title ??
-        { changes: '变更', checks: '检查', disk: '写入', sources: '证据' }[item.kind]
-      )
+      return slots?.[item.kind]?.title ?? { changes: '变更', checks: '检查', disk: '写入' }[item.kind]
   }
 }
 function icon(item: Resource) {
@@ -88,8 +81,6 @@ function icon(item: Resource) {
       return <CompassOutlined />
     case 'file':
       return <FileOutlined />
-    case 'log':
-      return <CodeOutlined />
     case 'web':
       return <GlobalOutlined />
     default:
@@ -99,7 +90,7 @@ function icon(item: Resource) {
 export function WorkArea({ scope, ...props }: Props) {
   return <Split key={scope} scope={scope} {...props} />
 }
-function Split({ scope, children, projectId, binding, turns, slots }: Props) {
+function Split({ scope, children, projectId, binding, slots }: Props) {
   const cache = useContext(Cache)
   const [layout, set] = useState<Layout>(() => {
     const saved = cache?.get(scope)
@@ -180,8 +171,6 @@ function Split({ scope, children, projectId, binding, turns, slots }: Props) {
             onNavigate={(pages, at) => set((prev) => navigateWeb(prev, identity(item), pages, at))}
           />
         )
-      case 'log':
-        return <LogView turns={turns} />
       case 'file':
         if (!target)
           return (

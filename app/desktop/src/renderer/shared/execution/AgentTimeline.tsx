@@ -14,9 +14,19 @@ import { type CheckReport, type Entry, isActive, type RunEvent } from '@faber/sd
 import { App, Button } from 'antd'
 import { useEffect, useMemo, useState } from 'react'
 import { client, explain } from '../../state/client'
+import { Markdown } from '../markdown/Markdown'
 import { usePanel } from '../panel/context'
 import styles from './AgentTimeline.module.css'
-import { checkLabels, currentAction, elapsed, projectSteps, type Step, summarize } from './projection'
+import {
+  checkLabels,
+  currentAction,
+  elapsed,
+  groupLabel,
+  projectTimeline,
+  type Step,
+  summarize,
+} from './projection'
+import { StepResult } from './StepResult'
 
 const icons = {
   list: FolderOpenOutlined,
@@ -40,6 +50,35 @@ function StepRow({ step, run, onChange }: Pick<Props, 'run' | 'onChange'> & { st
     spec.generation === panel.target.generation &&
     (step.kind === 'read' || step.kind === 'search' || step.kind === 'check')
   const Icon = step.tone === 'error' ? ExclamationCircleOutlined : icons[step.kind]
+  const file = step.files?.[0]
+  if (step.kind === 'read' || step.kind === 'list') {
+    return (
+      <li className={styles.row}>
+        <Icon />
+        <StepResult
+          runId={run.runId}
+          sequence={step.key}
+          link={
+            linked &&
+            file && (
+              <button
+                type="button"
+                className="plain resource-link"
+                title={`查看磁盘文件 ${file.path}`}
+                onClick={() => panel.open({ kind: 'file', path: file.path, line: file.line, source: true })}
+              >
+                查看磁盘文件
+              </button>
+            )
+          }
+        >
+          <span>{step.title}</span>
+          {file && <span className={styles.file}>{file.path}</span>}
+          {step.note && <small>{step.note}</small>}
+        </StepResult>
+      </li>
+    )
+  }
   return (
     <li className={styles.row} data-tone={step.tone}>
       <Icon />
@@ -122,18 +161,16 @@ function CheckProblem({ step, taskId, checks }: { step: Step; taskId: string; ch
 }
 
 type Props = Pick<Entry, 'run'> & {
-  onCancel(runId: string): void
-  onChange(taskId: string, changeId: string): void
+  onChange(taskId: string, changeId?: string): void
+  showReview: boolean
   checks?: CheckReport[]
 }
-export function AgentTimeline({ run, onCancel, onChange, checks }: Props) {
+export function AgentTimeline({ run, onChange, checks, showReview }: Props) {
   const [events, setEvents] = useState<RunEvent[]>([])
   const [failed, setFailed] = useState(false)
   const [attempt, retry] = useState(0)
-  const [all, showAll] = useState(false)
-  const steps = useMemo(() => projectSteps(events), [events])
+  const { blocks, steps } = useMemo(() => projectTimeline(events), [events])
   const summary = summarize(steps)
-  const panel = usePanel()
   const { message } = App.useApp()
   const a = run.agent
   const callId = a?.callId
@@ -166,39 +203,54 @@ export function AgentTimeline({ run, onCancel, onChange, checks }: Props) {
   const problem = summary.failed
   const lastIssue = steps.findLast((s) => s.kind === 'issue')
   const time = elapsed(events)
-  const extra = steps.length - 7
-  if (!active && !steps.length && !failed && !unknown && !partial) return null
+  const hasReview =
+    showReview &&
+    a.spec.mode === 'coding' &&
+    (a.spec.changeId || steps.some((step) => step.kind === 'check' || step.kind === 'change'))
+  if (!active && !blocks.length && !failed && !unknown && !partial && !hasReview) return null
   return (
     <div className={styles.timeline}>
-      {!!steps.length && (
-        <details className={styles.flow} key={active ? 'live' : 'done'} open={active}>
-          <summary>
-            <RightOutlined />
-            <span>{summary.text}</span>
-            {time && <time>· {time}</time>}
-          </summary>
-          <div className={styles.steps}>
-            {extra > 0 && !all && (
-              <button type="button" data-expand className="plain" onClick={() => showAll(true)}>
-                显示更早的 {extra} 项操作
-              </button>
-            )}
-            <ol>
-              {(all ? steps : steps.slice(-7)).map((step) => (
-                <StepRow key={step.key} step={step} run={run} onChange={onChange} />
-              ))}
-            </ol>
-            {panel && (
-              <button
-                type="button"
-                className={`plain ${styles.log}`}
-                onClick={() => panel.open({ kind: 'log' })}
-              >
-                查看 Agent 输出
-              </button>
-            )}
-          </div>
-        </details>
+      {blocks.map((block) => {
+        const key = `${block.kind}-${block.key}`
+        if (block.kind === 'message')
+          return (
+            <div key={key} className={styles.message}>
+              <Markdown text={block.text} streaming={false} />
+            </div>
+          )
+        if (block.kind === 'approval')
+          return (
+            <div key={key} className={styles.granted}>
+              <SafetyOutlined /> 权限审批已通过 · {block.title}
+            </div>
+          )
+        return (
+          <details className={styles.flow} key={key}>
+            <summary>
+              <RightOutlined />
+              <span>
+                {block.kind === 'tools' ? groupLabel(block.steps) : `深度思考 ${block.turns.length} 次`}
+              </span>
+              {time && blocks.length === 1 && <time>· {time}</time>}
+            </summary>
+            <div className={styles.steps}>
+              {block.kind === 'tools' ? (
+                <ol>
+                  {block.steps.map((step) => (
+                    <StepRow key={step.key} step={step} run={run} onChange={onChange} />
+                  ))}
+                </ol>
+              ) : (
+                block.turns.map((turn) => <div key={turn}>第 {turn} 轮 · 模型使用了推理</div>)
+              )}
+            </div>
+          </details>
+        )
+      })}
+      {hasReview && (
+        <Button size="small" onClick={() => onChange(run.taskId)}>
+          查看任务详情
+        </Button>
       )}
       {failed && (
         <Button size="small" onClick={() => retry(attempt + 1)}>
@@ -242,28 +294,11 @@ export function AgentTimeline({ run, onCancel, onChange, checks }: Props) {
           </div>
         </div>
       )}
-      {active && (
+      {active && !approval && (
         <div className={styles.controls}>
-          {!approval && (
-            <span role="status">
-              {!paused && <LoadingOutlined />} {currentAction(run)}
-            </span>
-          )}
-          {run.status === 'running' && (
-            <Button
-              size="small"
-              onClick={() =>
-                void client
-                  .control(paused ? 'resume' : 'pause', run.runId, a.controlVersion)
-                  .catch((cause) => message.error(explain(cause)))
-              }
-            >
-              {paused ? '继续运行' : '暂停运行'}
-            </Button>
-          )}
-          <Button size="small" onClick={() => onCancel(run.runId)}>
-            取消运行
-          </Button>
+          <span role="status">
+            {!paused && <LoadingOutlined />} {currentAction(run)}
+          </span>
         </div>
       )}
     </div>

@@ -72,6 +72,8 @@ export function workRequest(store: RunStore, manager: RunManager, cmd: WorkComma
     }
     case 'readChange':
       return { kind: 'change', change: work.change(cmd.taskId, cmd.changeId) }
+    case 'readStepResult':
+      return { kind: 'stepResult', result: work.stepResult(cmd.runId, cmd.sequence) }
   }
   const taskId = cmd.taskId
   const latest = store.latest(taskId)

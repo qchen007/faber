@@ -15,7 +15,7 @@ import { UserError, type AgentExecution, type ExecutionResult } from '@faber/run
 import { identify, readInput, readText } from '@builtin/tools/workspace/read-text'
 import { patchInput, applyPatch } from '@builtin/tools/workspace/apply-patch'
 import { checkInput, runCheck } from '@builtin/tools/workspace/run-check'
-import type { PrivateClient } from '../gateway/private'
+import { type PrivateClient, turnOutput } from '../gateway/private'
 
 type Message = Record<string, unknown>
 type Chunk = Awaited<ReturnType<typeof readText>>
@@ -390,7 +390,7 @@ export async function driveAgent(
     ledger.settle(key, usage)
     report(
       { phase: 'classifying', tokens: ledger.tokens, detail: '检查模型响应' },
-      { usage: { callId, tokens: usage } },
+      { usage: { callId, tokens: usage }, modelOutput: turnOutput(response) },
     )
     frame.tokensLeft = ledger.remaining
     const decision = advance(frame, Date.now(), response)

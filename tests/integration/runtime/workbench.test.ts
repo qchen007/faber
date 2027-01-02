@@ -29,7 +29,7 @@ function setup(persistent = true, contextWindow = 65536) {
   const modelId = id(),
     projectId = id(),
     connectionId = id()
-  const calls: [string, unknown][] = []
+  const calls: [string, unknown, string?][] = []
   let allow = (_c: Challenge) => true
   const sent: string[] = []
   const chats: Prompt[] = []
@@ -57,7 +57,7 @@ function setup(persistent = true, contextWindow = 65536) {
         const c = calls.shift()
         value = {
           usage: 200,
-          text: c ? '' : '完成',
+          text: c ? c[2] ?? '' : '完成',
           calls: c ? [{ id: id(), name: c[0], arguments: JSON.stringify(c[1]) }] : [],
         }
         break
@@ -177,6 +177,40 @@ test('工作事件可按游标回看文件、搜索、行号和修改规模，�
   const cursor=events.find(e=>e.activity?.kind==='read')!.sequence
   expect(await f.client.events(run.runId,cursor)).toEqual(events.filter(e=>e.sequence>cursor))
   expect(readFileSync(f.db!).includes(Buffer.from('private-snippet'))).toBe(false)
+})
+
+test('中间回复和工具快照按步骤回放，重启后不受磁盘修改影响', async () => {
+  const f = setup()
+  const options = await f.bind()
+  const update = '第一轮：查看项目目录。\n\n' + '目录说明'.repeat(50)
+  for (let i = 0; i < 45; i++) writeFileSync(join(f.path, `file-${i}.ts`), '')
+  f.calls.push(
+    ['list', {}, update],
+    ['list', { offset: 40 }],
+    ['read', { path: 'main.ts' }, '第二轮：读取 `main.ts`。'],
+    edit,
+    ['read', { path: 'main.ts' }],
+  )
+  const entry = await f.client.start('读取并修改', id(), id(), options)
+  const run = await f.finish(entry)
+  expect(run.status).toBe('completed')
+  writeFileSync(join(f.path, 'main.ts'), 'new disk contents')
+  f.restart()
+  const events = await f.client.events(run.runId)
+  expect(events.flatMap(e => e.modelOutput?.text ?? [])).toEqual([update, '第二轮：读取 `main.ts`。'])
+  expect(JSON.stringify(events)).not.toContain('private-snippet')
+  expect(readFileSync(f.db!).includes(Buffer.from(update.slice(0, 10)))).toBe(false)
+  const results = await Promise.all(events
+    .filter(e => e.activity?.kind === 'list' || e.activity?.kind === 'read')
+    .map(e => f.client.readStepResult(run.runId, e.sequence)))
+  expect(results[0]).toMatchObject({ kind: 'list', count: 40, more: true, offset: 0 })
+  expect(results[0]?.kind === 'list' && results[0].paths).toHaveLength(40)
+  expect(results[1]).toMatchObject({ kind: 'list', count: 6, offset: 40, paths: expect.arrayContaining(['main.ts']) })
+  expect(results[2]).toEqual({ kind: 'read', start: 1, text: 'const value="private-snippet"' })
+  expect(results[3]).toEqual({ kind: 'read', start: 1, text: 'const name="private-snippet"' })
+  await expect(f.client.readStepResult(run.runId, events.find(e => e.activity?.kind === 'change')!.sequence)).rejects.toThrow()
+  await f.client.workspace({ type: 'deleteChat', id: entry.task.sessionId })
+  await expect(f.client.readStepResult(run.runId, events.find(e => e.activity?.kind === 'read')!.sequence)).rejects.toThrow()
 })
 
 test('普通聊天、编程、追问共享会话，仅带可见问答，尊重单次跳过、关闭与重置', async () => {

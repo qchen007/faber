@@ -1,7 +1,7 @@
 export type Resource =
   | { kind: 'file'; path: string; line?: number; source?: boolean }
   | { kind: 'web'; url: string; history?: string[]; position?: number }
-  | { kind: 'home' | 'log' | 'changes' | 'checks' | 'sources' | 'disk' }
+  | { kind: 'home' | 'changes' | 'checks' | 'disk' }
 
 export type Tab = { id: string; item: Resource; temporary: boolean }
 

@@ -2,11 +2,11 @@ import type { ModelProgress } from '@faber/sdk'
 import { useEffect, useState } from 'react'
 import { client } from './client'
 
-// A later tool update may be shorter. A late snapshot must never replace a live update.
+// A late snapshot must never replace a live update.
 export function useProgress(runningKey: string) {
-  const [text, setText] = useState<Record<string, string>>({})
+  const [progress, setProgress] = useState<Record<string, ModelProgress>>({})
   useEffect(() => {
-    setText({})
+    setProgress({})
     if (!runningKey || !client.onProgress) return
     let live = true
     const ids = new Set(runningKey.split(','))
@@ -15,7 +15,7 @@ export function useProgress(runningKey: string) {
       const { runId } = value
       if (!live || !ids.has(runId)) return
       received.add(runId)
-      setText((old) => (old[runId] === value.text ? old : { ...old, [runId]: value.text }))
+      setProgress((old) => ({ ...old, [runId]: value }))
     }
     const stop = client.onProgress(receive)
     for (const runId of ids) {
@@ -33,5 +33,5 @@ export function useProgress(runningKey: string) {
       stop()
     }
   }, [runningKey])
-  return text
+  return progress
 }

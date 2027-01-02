@@ -41,6 +41,8 @@ export function createClient(bridge: AgentBridge) {
     listTasks: (projectId: string) => request({ type: 'listTasks', projectId }, 'board'),
     binding: async (projectId: string) => (await request({ type: 'listTasks', projectId, bindingOnly: true }, 'board')).binding,
     readTask: (taskId: string) => request({ type: 'readTask', taskId }, 'work'),
+    readStepResult: async (runId: string, sequence: number) =>
+      (await request({ type: 'readStepResult', runId, sequence }, 'stepResult')).result,
     readChange: async (taskId: string, changeId: string) =>
       (await request({ type: 'readChange', taskId, changeId }, 'change')).change,
     reviewChange: (command: Extract<WorkOperation, { type: 'reviewChange' }>) => request(command, 'work'),

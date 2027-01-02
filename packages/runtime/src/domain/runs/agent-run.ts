@@ -69,7 +69,10 @@ export interface ActionRecord {
   dispatchId?: string
   evidence?: string
 }
+export const modelOutput = z.strictObject({ text: z.string().max(64_000), reasoned: z.boolean() })
+
 export interface StepRecord {
+  modelOutput?: z.infer<typeof modelOutput>
   coding?: WorkStep
   control?: { type: 'pause' | 'resume'; requestId: string; expectedControlVersion: number }
   action?: ActionRecord

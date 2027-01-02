@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import {
   UserError,
+  modelOutput,
   projectActivity,
   workStep,
   type CodingOptions,
@@ -9,12 +10,18 @@ import {
   type WorkspaceRoot,
   type WorkDetail,
   type WorkStep,
+  type StepRecord,
+  type StepResult,
   type Run,
   type WorkOperation,
   type Repository,
 } from '@faber/runtime/domain'
 
 export const workSchema = `
+ CREATE TABLE IF NOT EXISTS agent_outputs(
+   runId TEXT NOT NULL REFERENCES runs ON DELETE CASCADE,sequence INTEGER NOT NULL,
+   body BLOB NOT NULL, PRIMARY KEY(runId,sequence)
+ ) STRICT;
  CREATE TABLE IF NOT EXISTS work_runs(
    runId TEXT PRIMARY KEY REFERENCES runs ON DELETE CASCADE,
    projectId TEXT NOT NULL,bindingId TEXT NOT NULL, changeId TEXT, purpose TEXT NOT NULL, command TEXT
@@ -154,29 +161,53 @@ export class WorkRepository implements WorkStore {
         command ? JSON.stringify(command) : null,
       )
   }
-  save(run: Run, step: WorkStep) {
+  private seal(id: string, value: unknown) {
     if (!this.key) throw stale()
     const nonce = randomBytes(12)
     const cipher = createCipheriv('aes-256-gcm', this.key, nonce)
-    cipher.setAAD(Buffer.from(run.runId + ':' + run.sequence))
-    const payload = cipher.update(JSON.stringify(workStep.parse(step)))
-    const data = Buffer.concat([nonce, payload, cipher.final(), cipher.getAuthTag()])
+    cipher.setAAD(Buffer.from(id))
+    const payload = cipher.update(JSON.stringify(value))
+    return Buffer.concat([nonce, payload, cipher.final(), cipher.getAuthTag()])
+  }
+  private open(id: string, body: unknown): unknown {
+    try {
+      const data = Buffer.from(body as Uint8Array)
+      const cipher = createDecipheriv('aes-256-gcm', this.key!, data.subarray(0, 12))
+      cipher.setAuthTag(data.subarray(-16))
+      cipher.setAAD(Buffer.from(id))
+      return JSON.parse(Buffer.concat([cipher.update(data.subarray(12, -16)), cipher.final()]).toString())
+    } catch {
+      throw new UserError('工作记录已损坏或系统密钥不可用。')
+    }
+  }
+  saveOutput(run: Run, value: NonNullable<StepRecord['modelOutput']>) {
+    // Attachment runs can operate without a system key. Never fall back to plaintext history.
+    if (!this.key) return
+    const data = this.seal('output:' + run.runId + ':' + run.sequence, modelOutput.parse(value))
+    this.db.prepare('INSERT INTO agent_outputs VALUES(?,?,?)').run(run.runId, run.sequence, data)
+  }
+  output(row: Record<string, unknown>) {
+    if (this.key && row.output)
+      return modelOutput.parse(this.open('output:' + row.runId + ':' + row.sequence, row.output))
+  }
+  save(run: Run, step: WorkStep) {
+    const data = this.seal(run.runId + ':' + run.sequence, workStep.parse(step))
     this.db
       .prepare('INSERT INTO work_steps VALUES(?,?,?,?)')
       .run(run.runId, run.sequence, step.kind === 'change' ? step.change.changeId : null, data)
   }
   private decode(row: Record<string, unknown>) {
-    try {
-      const data = Buffer.from(row.body as Uint8Array)
-      const cipher = createDecipheriv('aes-256-gcm', this.key!, data.subarray(0, 12))
-      cipher.setAuthTag(data.subarray(-16))
-      cipher.setAAD(Buffer.from(row.runId + ':' + row.sequence))
-      return workStep.parse(
-        JSON.parse(Buffer.concat([cipher.update(data.subarray(12, -16)), cipher.final()]).toString()),
-      )
-    } catch {
-      throw new UserError('工作记录已损坏或系统密钥不可用。')
+    return workStep.parse(this.open(row.runId + ':' + row.sequence, row.body))
+  }
+  stepResult(runId: string, sequence: number): StepResult {
+    const row = this.db.prepare('SELECT * FROM work_steps WHERE runId=? AND sequence=?').get(runId, sequence)
+    const step = row && this.decode(row)
+    if (step?.kind === 'source') return { kind: 'read', start: step.source.start, text: step.source.text }
+    if (step?.kind === 'list') {
+      const { count, offset, more, matches } = step
+      return { kind: 'list', count, offset, more, paths: matches.map(m => m.path) }
     }
+    throw new UserError('这条记录没有保存文件或目录内容。')
   }
   // Enrich explicit reads only. Never copy private work records to the plaintext event journal.
   activity(row: Record<string, unknown>) {

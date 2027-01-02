@@ -45,6 +45,7 @@ export const workCommands = [
   z.strictObject({ type: z.literal('unbindWorkspace'), bindingId: id, generation: version }),
   z.strictObject({ type: z.literal('listTasks'), projectId: id, bindingOnly: z.literal(true).optional() }),
   z.strictObject({ type: z.literal('readTask'), taskId: id }),
+  z.strictObject({ type: z.literal('readStepResult'), runId: id, sequence: version }),
   z.strictObject({ type: z.literal('readChange'), taskId: id, changeId: id }),
   z.strictObject({
     type: z.literal('reviewChange'),
@@ -109,14 +110,22 @@ const comparison = z.strictObject({
 })
 export type Comparison = z.infer<typeof comparison>
 const lines = z.strictObject({ added: z.int().nonnegative(), removed: z.int().nonnegative() })
+const match = z.strictObject({ path, line: version.optional() })
 const lookup = z.strictObject({
   kind: z.enum(['list', 'search', 'diff']),
   target: z.string().max(96),
   count: z.int().nonnegative(),
   offset: z.int().nonnegative(),
   more: z.boolean(),
-  matches: z.array(z.strictObject({ path, line: version.optional() })).max(3),
+  matches: z.array(match).max(3),
 })
+export const stepResult = z.discriminatedUnion('kind', [
+  source.pick({ text: true, start: true }).extend({ kind: z.literal('read') }),
+  lookup.pick({ count: true, offset: true, more: true }).extend({
+    kind: z.literal('list'), paths: z.array(path).max(40),
+  }),
+])
+export type StepResult = z.infer<typeof stepResult>
 // Only bounded metadata is returned on event replay. Source, patch and log bodies stay in work_steps.
 export const workActivity = z.discriminatedUnion('kind', [
   lookup,
@@ -144,7 +153,7 @@ export const workStep = z.discriminatedUnion('kind', [
     tools: z.int().nonnegative(),
     tokens: z.int().nonnegative(),
   }),
-  lookup,
+  lookup.extend({ matches: z.array(match).max(40) }),
 ])
 export type WorkStep = z.infer<typeof workStep>
 
@@ -169,7 +178,7 @@ export function projectActivity(step: WorkStep): WorkActivity | undefined {
     }
     case 'comparison':
       return { kind: 'comparison', files: step.items.map(({ path, state }) => ({ path, state })) }
-    default: return step
+    default: return { ...step, matches: step.matches.slice(0, 3) }
   }
 }
 export const decision = z.enum(['pending', 'accepted', 'returned', 'discarded'])
@@ -197,6 +206,7 @@ export interface WorkStore {
   tasks(projectId: string): string[]
   runs(taskId: string): string[]
   detail(taskId: string): WorkDetail
+  stepResult(runId: string, sequence: number): StepResult
   change(taskId: string, changeId: string): ChangeSet
   review(command: Extract<WorkCommand, { type: 'reviewChange' }>): void
   previous(command: WorkOperation): string | undefined

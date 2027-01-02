@@ -59,7 +59,15 @@ test('同一会话完成问答、隔离复现与修订、追问、重启、审�
     if (requests.length === 12) await waiting
     const message = call
       ? {
-          content: requests.length === 11 ? '我先查看项目说明和运行配置。' : undefined,
+          content:
+            requests.length === 11
+              ? '我先查看项目说明和运行配置。'
+              : requests.length === 12
+                ? '已找到项目文件，接下来核对 `README.md`。'
+                : requests.length === 13
+                  ? '说明里提到了自动化测试，我再看一下依赖配置。'
+                  : undefined,
+          reasoning_content: requests.length === 11 ? 'PRIVATE_REASONING' : undefined,
           tool_calls: [
             {
               id: `tool${requests.length}`,
@@ -160,7 +168,7 @@ test('同一会话完成问答、隔离复现与修订、追问、重启、审�
           .getByRole('article')
           .last()
           .locator('summary')
-          .filter({ hasText: '已阅读 README.md 和 package.json' })
+          .filter({ hasText: '读取文件 2 次' })
           .waitFor()
         expect(requests[0]).toContain('sum-demo')
         if (process.env.FABER_CAPTURE_UI)
@@ -181,18 +189,26 @@ test('同一会话完成问答、隔离复现与修订、追问、重启、审�
         expect(requests.join()).not.toContain('NEVER_SEND')
         expect(readFileSync(source, 'utf8')).toBe(initial)
         const article = page.getByRole('article').last()
-        const activity = article.locator('details').filter({ hasText: '查看 Agent 输出' })
-        const summary = activity.locator('summary')
-        await expect.poll(() => summary.textContent()).toContain('拟修改 2 个文件 · 检查通过')
+        const activity = article
+          .locator('details')
+          .filter({ has: page.locator('summary', { hasText: '搜索代码' }) })
+        const summary = activity.locator(':scope > summary')
+        await expect.poll(() => summary.textContent()).toContain('搜索代码 1 次')
+        await article.locator('summary').filter({ hasText: '拟修改 2 个文件' }).waitFor()
+        await article.locator('summary').filter({ hasText: '检查通过' }).waitFor()
+        await article.locator('summary').filter({ hasText: '检查未通过' }).waitFor()
         expect(await activity.getAttribute('open')).toBeNull()
-        expect(await article.innerText()).not.toMatch(/Token|工作区 ·|准备输入|模型请求|处理响应|已整理证据/)
+        expect(await article.innerText()).not.toMatch(
+          /Token|工作区 ·|准备输入|模型请求|处理响应|已整理证据|源码证据|从检查点继续|查看 Agent 输出/,
+        )
         await article.getByText(/\+export const add/).waitFor()
         if (process.env.FABER_CAPTURE_UI) await article.screenshot({ path: 'out/activity-closed.png' })
         await summary.click()
-        expect(await activity.getByRole('listitem').count()).toBe(7)
+        expect(await activity.getByRole('listitem').count()).toBe(4)
         expect(await activity.innerText()).toMatch(/搜索“add”/)
         expect(await activity.innerText()).toContain('第 1–3 行')
-        expect(await activity.innerText()).toContain('未通过')
+        await activity.locator('summary').filter({ hasText: 'sum.ts' }).click()
+        await activity.locator('pre').filter({ hasText: 'export const add = (n:number) => n+1' }).waitFor()
         expect(await activity.innerText()).not.toMatch(/工具调用|条记录|已核准|已完成 ·/)
         if (process.env.FABER_CAPTURE_UI) await activity.screenshot({ path: 'out/activity-open.png' })
         await activity.getByTitle('查看磁盘文件 sum.ts', { exact: true }).click()
@@ -201,7 +217,8 @@ test('同一会话完成问答、隔离复现与修订、追问、重启、审�
           .getByText(/第 1 行/)
           .waitFor()
         await click('关闭面板')
-        await activity.getByTitle('查看所在版本的差异 sum.ts').click()
+        await article.locator('summary').filter({ hasText: '拟修改 2 个文件' }).click()
+        await article.getByTitle('查看所在版本的差异 sum.ts').click()
         await page.getByRole('tab', { name: '变更 2' }).waitFor()
         await click('关闭面板')
         await summary.click()
@@ -231,8 +248,10 @@ test('同一会话完成问答、隔离复现与修订、追问、重启、审�
         await click('发送')
         await page.getByText('已核对说明。').nth(1).waitFor()
         expect(requests[8]).not.toContain('proposeEdits')
-        await click('源码证据')
-        await page.getByRole('tab', { name: '证据 3' }).waitFor()
+        expect(await article.getByRole('button', { name: /源码证据|从检查点继续/ }).count()).toBe(0)
+        await article.locator('summary').filter({ hasText: '读取文件 3 次' }).click()
+        await article.locator('summary').filter({ hasText: 'sum.ts' }).click()
+        await article.locator('pre').filter({ hasText: 'n+1' }).waitFor()
         await page.getByRole('button', { name: '查看任务详情', exact: true }).last().click()
         await click('查看变更')
         await page.getByText(/修改 · sum.ts/).waitFor()
@@ -289,22 +308,44 @@ test('同一会话完成问答、隔离复现与修订、追问、重启、审�
         await click('发送')
         const article = page.getByRole('article').last()
         await article.getByText('我先查看项目说明和运行配置。').waitFor()
-        await article.getByText('已阅读 README.md 和 package.json').waitFor()
+        await article.getByText('深度思考 1 次').waitFor()
+        await article.getByText('读取文件 2 次，查看目录 1 次').waitFor()
         expect(requests[10]).toContain('sum-demo')
         expect(requests[10]).toContain('自动化测试')
         expect(requests[10]).not.toContain('NEVER_SEND')
-        await click('暂停运行')
+        expect(await article.getByRole('button', { name: /暂停运行|取消运行/ }).count()).toBe(0)
+        expect(await page.getByRole('button', { name: '发送', exact: true }).count()).toBe(0)
+        if (process.env.FABER_CAPTURE_UI) await page.screenshot({ path: 'out/activity-running.png' })
+        await click('暂停')
         await article.getByText('已暂停', { exact: true }).waitFor()
-        await click('继续运行')
+        await click('继续')
         resumeModel()
         await article.getByRole('heading', { name: 'Sum 项目介绍' }).waitFor()
-        const summary = article.locator('summary').filter({ hasText: '已阅读 README.md 和 package.json' })
+        await page.getByRole('button', { name: '发送', exact: true }).waitFor()
+        await page.reload()
+        await article.getByRole('heading', { name: 'Sum 项目介绍' }).waitFor()
+        const summary = article.locator('summary').filter({ hasText: '读取文件 2 次，查看目录 1 次' })
         await summary.waitFor()
-        expect(await article.innerText()).not.toContain('我先查看项目说明')
+        const text = await article.innerText()
+        expect(text).toMatch(
+          /我先查看项目说明.*查看目录 1 次.*已找到项目文件.*读取文件 1 次.*说明里提到了自动化测试.*读取文件 1 次.*Sum 项目介绍/s,
+        )
+        expect(text).not.toMatch(/PRIVATE_REASONING|查看 Agent 输出|源码证据|从检查点继续/)
+        expect(await article.getByText('我先查看项目说明和运行配置。').count()).toBe(1)
         expect(await article.locator('details[open]').count()).toBe(0)
+        if (process.env.FABER_CAPTURE_UI) await article.screenshot({ path: 'out/activity-timeline.png' })
         await summary.click()
-        expect(await article.getByRole('listitem').count()).toBe(5)
-        if (process.env.FABER_CAPTURE_UI) await article.screenshot({ path: 'out/activity-introduction.png' })
+        expect(await article.getByRole('listitem').count()).toBe(3)
+        await article.locator('summary').filter({ hasText: '浏览 项目目录' }).click()
+        await article.locator('pre').filter({ hasText: 'sum.ts' }).waitFor()
+        await article.locator('summary').filter({ hasText: 'README.md' }).first().click()
+        await article.locator('pre').filter({ hasText: '用于演示加法和自动化测试。' }).waitFor()
+        if (process.env.FABER_CAPTURE_UI) {
+          const original = page.viewportSize()
+          await page.setViewportSize({ width: 1250, height: 1110 })
+          await article.screenshot({ path: 'out/activity-introduction.png' })
+          if (original) await page.setViewportSize(original)
+        }
         await app.evaluate(({ dialog }) => {
           dialog.showMessageBox = async () =>
             new Promise((resolve) => {
@@ -318,6 +359,7 @@ test('同一会话完成问答、隔离复现与修订、追问、重启、审�
           (dialog as typeof dialog & { approveCheck(): void }).approveCheck(),
         )
         await article.getByText('加法测试没有通过。').waitFor()
+        await article.getByText(/权限审批已通过.*sum.test.ts/).waitFor()
         await article
           .getByRole('alert')
           .getByText(/bad sum/)

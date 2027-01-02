@@ -317,23 +317,6 @@ export function useReview({ turns, binding, readOnly, persistent, refresh, onCon
       ),
     },
     {
-      key: 'sources',
-      label: `证据 ${detail.evidence.length}`,
-      children: detail.evidence.length ? (
-        detail.evidence.map((s, i) => (
-          <details key={s.digest + s.start + i}>
-            <summary>
-              {s.path} · {s.start}–{s.end}
-            </summary>
-            <small>{s.digest.slice(0, 12)}</small>
-            <pre>{s.text}</pre>
-          </details>
-        ))
-      ) : (
-        <p>等待可核对的源码片段</p>
-      ),
-    },
-    {
       key: 'disk',
       label: '写入',
       children: (
@@ -388,15 +371,7 @@ export function useReview({ turns, binding, readOnly, persistent, refresh, onCon
       },
     ]),
   )
-  if (
-    spec.intent === 'auto' &&
-    !run.agent?.tools &&
-    !current &&
-    !detail.evidence.length &&
-    !detail.checks.length &&
-    !checkpoint
-  )
-    return common
+  if (!current && !detail.checks.length && !detail.receipts.length && !comparison.length) return common
   const suggest = decision !== 'accepted' && !!checkpoint?.changeId && run.runId === turns.at(-1)?.run.runId
   const card = (
     <div className={current ? styles.card : styles.links}>
@@ -423,7 +398,6 @@ export function useReview({ turns, binding, readOnly, persistent, refresh, onCon
         changes={!!current}
         result={latestCheck ? results[latestCheck.result] : undefined}
         checks={!!detail.checks.length}
-        sources={!!detail.evidence.length}
         disk={!!detail.receipts.length || !!comparison.length}
       />
       {current && !latest && (
@@ -486,14 +460,6 @@ export function useReview({ turns, binding, readOnly, persistent, refresh, onCon
           )}
         </div>
       )}
-
-      {checkpoint && (
-        <div className={styles.line}>
-          <Button type="link" size="small" disabled={locked} onClick={() => onContinue(checkpoint)}>
-            从检查点继续
-          </Button>
-        </div>
-      )}
     </div>
   )
   return {
@@ -510,13 +476,11 @@ function ReviewLinks({
   changes,
   result,
   checks,
-  sources,
   disk,
 }: {
   changes: boolean
   result?: string
   checks: boolean
-  sources: boolean
   disk: boolean
 }) {
   const panel = usePanel()
@@ -535,11 +499,6 @@ function ReviewLinks({
           onClick={() => panel?.open({ kind: 'checks' })}
         >
           {result ? `检查 · ${result}` : checks ? '检查记录' : '未运行检查'}
-        </Button>
-      )}
-      {sources && (
-        <Button type="link" size="small" onClick={() => panel?.open({ kind: 'sources' })}>
-          源码证据
         </Button>
       )}
       {disk && (

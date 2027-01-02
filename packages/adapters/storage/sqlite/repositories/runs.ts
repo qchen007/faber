@@ -189,13 +189,11 @@ export class SqliteRunStore implements RunStore {
         WHERE runId = ? AND sequence = ?`)
         .run(run.status, run.text, run.sequence, run.updatedAt, run.runId, run.sequence - 1)
       if (result.changes !== 1) throw new Error('运行记录已变更')
-      if (record?.coding) {
-        // Keep source, diff and log payloads out of the plaintext step journal.
-        this.work.save(run, record.coding)
-        const { coding: _, ...rest } = record
-        record = rest
-      }
-      recordStep(this.db, run, record)
+      // Keep private work records and intermediate replies out of the plaintext journal.
+      const { coding, modelOutput, ...journal } = record ?? {}
+      if (coding) this.work.save(run, coding)
+      if (modelOutput) this.work.saveOutput(run, modelOutput)
+      recordStep(this.db, run, journal)
       if (initial) {
         if (initial.runId !== run.runId || initial.version !== 1 || run.status !== 'completed') {
           throw new Error('草稿与运行不匹配')

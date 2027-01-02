@@ -78,7 +78,7 @@ export function General({ persistent, enterToSend, onChange, retain, onRetain }:
                 modal.confirm({
                   title: '下次启动后保留工作记录？',
                   content:
-                    '聊天、任务输入输出与操作摘要会以明文保留在 history.sqlite，候选文件、源码证据和检查日志使用系统保护的密钥加密。不会自动清理，关闭开关会保留已有数据库。',
+                    '聊天、任务输入与最终回复、操作摘要会以明文保留在 history.sqlite。模型中间回复、文件片段、目录结果、候选文件和检查日志使用系统保护的密钥加密。不会自动清理，关闭开关会保留已有数据库。',
                   okText: '保留记录',
                   cancelText: '取消',
                   onOk: () => onRetain(true),

@@ -3,6 +3,7 @@ import type {
   BindDirectory,
   Repository,
   WorkDetail,
+  StepResult,
   ChangeSet,
   StartOptions,
   Workspace,
@@ -36,6 +37,7 @@ export type HostRequest =
 export type HostResult =
   | { kind: 'board'; binding?: Repository; entries: RecordEntry[] }
   | { kind: 'work'; entries: RecordEntry[]; detail: WorkDetail }
+  | { kind: 'stepResult'; result: StepResult }
   | { kind: 'change'; change: ChangeSet }
   | { kind: 'description'; commands: Array<Executor['suggestions'][number]>; persistent: boolean }
   | { kind: 'workspace'; workspace: Workspace }

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { repository, workDetail, changeSet, run, task, workspace } from '@faber/runtime/domain'
+import { repository, workDetail, stepResult, changeSet, run, task, workspace } from '@faber/runtime/domain'
 import { runEvent, type Listener } from '../events'
 import { revision } from '@faber/artifacts'
 import type { SettingsCommand, SettingsResponse } from '../settings'
@@ -61,6 +61,7 @@ export const response = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('description'), commands: z.array(suggestion), persistent: z.boolean() }),
   z.strictObject({ kind: z.literal('board'), binding: repository.optional(), entries: z.array(entry) }),
   z.strictObject({ kind: z.literal('work'), entries: z.array(entry), detail: workDetail }),
+  z.strictObject({ kind: z.literal('stepResult'), result: stepResult }),
   z.strictObject({ kind: z.literal('change'), change: changeSet }),
   z.strictObject({ kind: z.literal('workspace'), workspace }),
   z.strictObject({ kind: z.literal('matches'), sessionIds: z.array(z.uuid()) }),

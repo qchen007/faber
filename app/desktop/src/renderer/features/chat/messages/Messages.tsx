@@ -1,5 +1,5 @@
 import { ArrowDownOutlined, FileTextOutlined } from '@ant-design/icons'
-import { type Entry, isActive } from '@faber/sdk'
+import { type Entry, isActive, type ModelProgress } from '@faber/sdk'
 import { Button } from 'antd'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { AgentTimeline } from '../../../shared/execution/AgentTimeline'
@@ -12,11 +12,10 @@ import styles from './Messages.module.css'
 interface Props {
   turns: Entry[]
   review: Review
-  progress: Record<string, string>
+  progress: Record<string, ModelProgress>
   contextStartTaskId?: string
   contextStartRunId?: string
   onResend?(input: string): void
-  onCancel(runId: string): void
   onRetry(taskId: string): void
   onOpenDraft(artifactId: string): void
   canRetry: boolean
@@ -84,7 +83,7 @@ export function Messages({
             !coding || coding.purpose === 'work'
               ? task.input
               : coding.purpose === 'continue'
-                ? coding.feedback || '从检查点继续'
+                ? coding.feedback || task.input
                 : undefined
           return (
             <article key={run.runId}>
@@ -103,23 +102,23 @@ export function Messages({
                   · {task.input}
                 </small>
               )}
-              {run.agent && isActive(run.status) && progress[run.runId] && (
-                <p className={styles.update}>{progress[run.runId]}</p>
-              )}
               {run.agent && (
                 <AgentTimeline
                   key={run.runId}
                   run={run}
-                  onCancel={controls.onCancel}
                   onChange={review.pick}
+                  showReview={
+                    !!coding && latest.get(task.taskId) === run.runId && review.taskId !== task.taskId
+                  }
                   checks={review.taskId === task.taskId ? review.checks : undefined}
                 />
               )}
               {run.model &&
-              (run.status === 'completed' || (!run.agent && isActive(run.status) && progress[run.runId])) ? (
+              (run.status === 'completed' ||
+                (!run.agent && isActive(run.status) && progress[run.runId]?.text)) ? (
                 <Markdown
                   streaming={isActive(run.status)}
-                  text={run.status === 'completed' ? run.text : (progress[run.runId] ?? '')}
+                  text={run.status === 'completed' ? run.text : (progress[run.runId]?.text ?? '')}
                 />
               ) : (
                 !isActive(run.status) && (
@@ -137,14 +136,11 @@ export function Messages({
               )}
               {coding &&
                 latest.get(task.taskId) === run.runId &&
-                (review.taskId === task.taskId ? (
-                  review.card
-                ) : (
-                  <Button size="small" onClick={() => review.pick(task.taskId)}>
-                    查看任务详情
-                  </Button>
-                ))}
-              {(!run.agent || !isActive(run.status)) && <RunControls entry={entry} {...controls} />}
+                review.taskId === task.taskId &&
+                review.card}
+              {(!run.agent || !isActive(run.status)) && (
+                <RunControls entry={entry} paused={progress[run.runId]?.paused} {...controls} />
+              )}
               {!run.agent && run.model && onResend && !isActive(run.status) && run.status !== 'completed' && (
                 <Button
                   size="small"

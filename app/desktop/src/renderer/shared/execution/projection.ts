@@ -125,6 +125,7 @@ export function projectSteps(events: RunEvent[]) {
     // Repeated snapshots and the preflight comparison do not describe additional work.
     if (
       previous &&
+      (!e.activity || item.kind === 'comparison') &&
       previous.turn === p.turn &&
       (previous.callId === p.callId || item.kind === 'read') &&
       last?.kind === item.kind &&
@@ -139,6 +140,76 @@ export function projectSteps(events: RunEvent[]) {
     previous = p
   }
   return steps
+}
+
+const lookups = { search: '搜索代码', read: '读取文件', list: '查看目录' }
+function family(step: Step) {
+  return Object.hasOwn(lookups, step.kind) ? 'explore' : step.kind
+}
+
+export function groupLabel(steps: Step[]) {
+  const first = steps[0]
+  if (!first) return ''
+  if (family(first) === 'explore') {
+    const counts = new Map<string, number>()
+    for (const step of steps) {
+      const name = lookups[step.kind as keyof typeof lookups]
+      counts.set(name, (counts.get(name) ?? 0) + 1)
+    }
+    return Array.from(counts, ([name, count]) => `${name} ${count} 次`).join('，')
+  }
+  if (first.kind === 'check') return `运行检查 ${steps.length} 次 · ${summarize(steps).text}`
+  return summarize(steps).text
+}
+
+type Block =
+  | { kind: 'message'; key: number; text: string }
+  | { kind: 'reasoning'; key: number; turns: number[] }
+  | { kind: 'approval'; key: number; title: string }
+  | { kind: 'tools'; key: number; family: string; steps: Step[] }
+
+export function projectTimeline(events: RunEvent[]) {
+  const steps = projectSteps(events)
+  const bySequence = new Map(steps.map((s) => [s.key, s]))
+  const blocks: Block[] = []
+  const approvals = new Map<string, string>()
+  const overview: Step[] = []
+  function append(step: Step) {
+    const last = blocks.at(-1)
+    const category = family(step)
+    if (last?.kind === 'tools' && last.family === category) last.steps.push(step)
+    else blocks.push({ kind: 'tools', key: step.key, family: category, steps: [step] })
+  }
+  for (const { sequence, modelOutput, progress } of events) {
+    if (!progress) continue
+    const { turn, approvalId, callId, detail } = progress
+    const step = bySequence.get(sequence)
+    // The initial project excerpts are gathered before inference. Show them with the first batch.
+    if (turn === 0 && step?.kind === 'read') {
+      overview.push(step)
+      continue
+    }
+    if (modelOutput?.text) blocks.push({ kind: 'message', key: sequence, text: modelOutput.text })
+    if (modelOutput?.reasoned) {
+      const last = blocks.at(-1)
+      if (last?.kind === 'reasoning') last.turns.push(turn)
+      else blocks.push({ kind: 'reasoning', key: sequence, turns: [turn] })
+    }
+    if (overview.length && (step || modelOutput || approvalId)) {
+      for (const item of overview) append(item)
+      overview.length = 0
+    }
+    const pendingTitle = callId && approvals.get(callId)
+    if (callId && approvalId && detail.startsWith('等待审批 · ')) {
+      approvals.set(callId, detail.slice('等待审批 · '.length))
+    } else if (callId && pendingTitle && detail.startsWith('已核准 · ')) {
+      blocks.push({ kind: 'approval', key: sequence, title: pendingTitle })
+      approvals.delete(callId)
+    }
+    if (step) append(step)
+  }
+  for (const item of overview) append(item)
+  return { blocks, steps }
 }
 
 export function duration(ms: number) {

@@ -237,8 +237,7 @@
 }
 .document,
 .source,
-.image,
-.log {
+.image {
   flex: 1;
   min-height: 0;
   min-width: 0;
@@ -327,22 +326,10 @@
   border: 0;
   background: white;
 }
-.log {
-  background: var(--codeBackground);
-  padding: 16px;
-}
-.log strong {
-  font-size: 0.85rem;
-  color: var(--muted);
-}
-.log pre,
 .patch pre {
   font-size: 0.9rem;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.log h3 {
-  margin: 0 0 15px;
 }
 .patch {
   overflow-wrap: anywhere;

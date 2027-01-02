@@ -59,8 +59,8 @@ test('新聊天 · 项目绑定与右侧多标签预览独立于发送和定时�
       await button('收起文件树').click()
       expect(await tree.count()).toBe(0)
       await button('新标签页').click()
-      await panel.getByRole('button', { name: /Agent 输出/ }).click()
-      await panel.getByText('Agent 输出 · 只读').waitFor()
+      await panel.getByRole('heading', { name: '快速开始' }).waitFor()
+      expect(await panel.getByRole('button', { name: /Agent 输出|源码证据/ }).count()).toBe(0)
       await tab('README.md').click()
       await page.route('https://orders.test/**', (route) =>
         route.fulfill({ contentType: 'text/html', body: '<h1>Orders</h1>' }),

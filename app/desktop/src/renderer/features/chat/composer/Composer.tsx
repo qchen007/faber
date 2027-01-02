@@ -1,5 +1,13 @@
-import { ApiOutlined, ArrowUpOutlined, BulbOutlined, CodeOutlined, PlusOutlined } from '@ant-design/icons'
-import type { Suggestion } from '@faber/sdk'
+import {
+  ApiOutlined,
+  ArrowUpOutlined,
+  BulbOutlined,
+  CaretRightFilled,
+  CodeOutlined,
+  PauseOutlined,
+  PlusOutlined,
+} from '@ant-design/icons'
+import type { Entry, Suggestion } from '@faber/sdk'
 import { App, Button, Checkbox, Input, type InputRef } from 'antd'
 import { type ReactNode, type RefObject, useState } from 'react'
 import { expectsName } from '../../../shared/commands'
@@ -29,6 +37,9 @@ interface Props {
   modelReady: boolean
   modelUnavailable: boolean
   isSubmitting: boolean
+  activeRun?: Entry['run']
+  paused: boolean
+  onToggleRun(): Promise<void>
   enterToSend: boolean
   onChange(value: string): void
   onSubmit(command: Command): void
@@ -49,6 +60,9 @@ export function Composer({
   modelReady,
   modelUnavailable,
   isSubmitting,
+  activeRun,
+  paused,
+  onToggleRun,
   enterToSend,
   onChange,
   onSubmit,
@@ -58,6 +72,8 @@ export function Composer({
   const [partial, setPartial] = useState(false)
   const [document, setDocument] = useState(false)
   const [choosing, setChoosing] = useState(false)
+  const [switching, setSwitching] = useState(false)
+  const controlLabel = paused ? '继续' : '暂停'
   async function chooseSources() {
     if (!toolsReady || !client.selectSources) return
     setChoosing(true)
@@ -196,15 +212,31 @@ export function Composer({
           {permission}
           <div className={styles.send}>
             {modelPicker}
-            <Button
-              aria-label="发送"
-              type="primary"
-              shape="circle"
-              icon={<ArrowUpOutlined />}
-              loading={isSubmitting}
-              disabled={!input.trim() || !canSend || (!modelReady && !input.trimStart().startsWith('/'))}
-              onClick={() => send(input, 'editor')}
-            />
+            {activeRun?.model || activeRun?.agent ? (
+              <Button
+                aria-label={controlLabel}
+                title={controlLabel}
+                type="primary"
+                shape="circle"
+                icon={paused ? <CaretRightFilled /> : <PauseOutlined />}
+                loading={switching}
+                disabled={activeRun.status !== 'running'}
+                onClick={() => {
+                  setSwitching(true)
+                  void onToggleRun().finally(() => setSwitching(false))
+                }}
+              />
+            ) : (
+              <Button
+                aria-label="发送"
+                type="primary"
+                shape="circle"
+                icon={<ArrowUpOutlined />}
+                loading={isSubmitting}
+                disabled={!input.trim() || !canSend || (!modelReady && !input.trimStart().startsWith('/'))}
+                onClick={() => send(input, 'editor')}
+              />
+            )}
           </div>
         </footer>
       </div>

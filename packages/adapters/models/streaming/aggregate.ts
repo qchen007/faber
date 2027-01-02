@@ -4,6 +4,8 @@ import { ProviderError } from '../providers/remote/request'
 
 const delta = z.object({
   content: z.string().nullish(),
+  // Count a reasoning turn once, regardless of the number of streaming frames.
+  reasoning_content: z.unknown().transform((part) => typeof part === 'string' && !!part.trim()).optional(),
   tool_calls: z
     .array(
       z.object({
@@ -29,7 +31,10 @@ const packet = z.object({
       }),
     )
     .max(1),
-  usage: z.object({ total_tokens: z.int().nonnegative() }).nullish(),
+  usage: z.object({
+    total_tokens: z.int().nonnegative(),
+    completion_tokens_details: z.object({ reasoning_tokens: z.number().nullish() }).nullish(),
+  }).nullish(),
 })
 function invalid(): never {
   throw new ProviderError('响应不完整或工具调用格式异常，已阻止执行。')
@@ -38,6 +43,7 @@ function invalid(): never {
 export async function aggregate(response: Response, stream: boolean, key?: string) {
   const streaming = stream && !response.headers.get('content-type')?.includes('application/json')
   const calls = new Map<number, { id: string; name: string; arguments: string }>()
+  let reasoned = false
   let text = '',
     finish: string | undefined,
     usage: number | undefined,
@@ -49,11 +55,13 @@ export async function aggregate(response: Response, stream: boolean, key?: strin
     if (responseId && data.id && responseId !== data.id) invalid()
     responseId ??= data.id
     usage = data.usage?.total_tokens ?? usage
+    if ((data.usage?.completion_tokens_details?.reasoning_tokens ?? 0) > 0) reasoned = true
     const chunk = data.choices[0]
     if (!chunk && data.usage) return
     if (!chunk || finish) invalid()
     const msg = streaming ? chunk.delta : chunk.message
     if (!msg) invalid()
+    if (msg.reasoning_content) reasoned = true
     text += msg.content ?? ''
     if (text.length > 64_000) invalid()
     msg.tool_calls?.forEach((part, position) => {
@@ -95,5 +103,5 @@ export async function aggregate(response: Response, stream: boolean, key?: strin
   if (new Set(ordered.map((x) => x.id)).size !== ordered.length) invalid()
   if (key && (text.includes(key) || ordered.some((c) => Object.values(c).some((v) => v.includes(key)))))
     invalid()
-  return { text, calls: ordered, usage }
+  return { text, calls: ordered, usage, ...(reasoned ? { reasoned: true } : {}) }
 }

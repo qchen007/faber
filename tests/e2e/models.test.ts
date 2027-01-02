@@ -45,7 +45,7 @@ async function configure(page: Page, url: string) {
   await page.getByRole('button', { name: 'local-tiny', exact: true }).waitFor()
 }
 
-test('从配置到直接生成、增量显示、取消与重启，密钥不进入配置和历史', async () => {
+test('从配置到直接生成、增量显示、暂停继续与重启，密钥不进入配置和历史', async () => {
   const requests: unknown[] = []
   let release: (() => void) | undefined
   let append: ((content: string) => void) | undefined
@@ -116,7 +116,7 @@ test('从配置到直接生成、增量显示、取消与重启，密钥不进�
         await page.getByText('正在生成', { exact: true }).waitFor()
         release?.()
         await page.getByText('正在生成完毕', { exact: true }).waitFor()
-        await page.getByRole('button', { name: /取消运行/ }).waitFor({ state: 'hidden' })
+        await page.getByRole('button', { name: '发送', exact: true }).waitFor()
         expect(requests).toEqual([
           {
             model: 'local-tiny',
@@ -126,23 +126,30 @@ test('从配置到直接生成、增量显示、取消与重启，密钥不进�
             messages: [{ role: 'user', content: '只有本次输入' }],
           },
         ])
-        await submit('取消测试')
+        await submit('暂停测试')
         await page.getByText('正在生成', { exact: true }).waitFor()
         append?.('\n\n~~~js\nconst v = 1')
         const partial = page.getByRole('article').last().locator('pre')
         await partial.waitFor()
         expect(await partial.locator('.hljs-keyword').count()).toBe(0)
-        append?.('2\n~~~')
+        expect(await page.getByRole('button', { name: /取消运行/ }).count()).toBe(0)
+        await page.getByRole('button', { name: '暂停', exact: true }).click()
+        await page.getByText('已暂停', { exact: true }).waitFor()
+        append?.('2\n~~~\n')
+        release?.()
+        await page.reload()
+        await page.getByText('已暂停', { exact: true }).waitFor()
+        await partial.waitFor()
+        expect(await partial.textContent()).not.toContain('const v = 12')
+        await page.getByRole('button', { name: '继续', exact: true }).click()
         await expect.poll(() => partial.textContent()).toContain('const v = 12')
-        await page.getByRole('button', { name: /取消运行/ }).click()
-        await page.getByText('已取消运行。').waitFor()
-        expect(await partial.count()).toBe(0)
+        await page.getByRole('button', { name: '发送', exact: true }).waitFor()
         expect(requests).toHaveLength(2)
         expect(requests[1]).toMatchObject({
           messages: [
             { role: 'user', content: '只有本次输入' },
             { role: 'assistant', content: '正在生成完毕' },
-            { role: 'user', content: '取消测试' },
+            { role: 'user', content: '暂停测试' },
           ],
         })
         const publicView = await page.evaluate(async () => [

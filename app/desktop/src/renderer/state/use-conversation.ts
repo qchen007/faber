@@ -51,7 +51,7 @@ export function useConversation(refreshWorkspace: () => Promise<unknown>) {
   const runningKey = running.map((run) => run.runId).join(',')
   const progress = useProgress(
     running
-      .filter((run) => run.model)
+      .filter((run) => run.model && !run.agent)
       .map((run) => run.runId)
       .join(','),
   )
@@ -75,14 +75,36 @@ export function useConversation(refreshWorkspace: () => Promise<unknown>) {
     return () => clearInterval(timer)
   }, [load, runningKey])
 
-  async function cancel(runId: string) {
+  const activeRun = running.at(-1)
+  const paused = activeRun?.agent
+    ? activeRun.agent.phase === 'paused'
+    : !!activeRun && !!progress[activeRun.runId]?.paused
+  async function toggleRun() {
+    if (activeRun?.status !== 'running') return
+    const { runId, agent } = activeRun
     try {
-      await client.cancel(runId)
-      await Promise.all([load(), refreshWorkspace()])
+      if (agent) {
+        await client.control(paused ? 'resume' : 'pause', runId, agent.controlVersion)
+        await Promise.all([load(), refreshWorkspace()])
+      } else if (activeRun.model) {
+        await client.models({ type: 'setGenerationPaused', runId, paused: !paused })
+      }
     } catch (cause) {
       void message.error(explain(cause))
     }
   }
 
-  return { active, turns, progress, loading, failed, running: !!runningKey, select, load, cancel }
+  return {
+    active,
+    turns,
+    progress,
+    loading,
+    failed,
+    running: !!runningKey,
+    activeRun,
+    paused,
+    select,
+    load,
+    toggleRun,
+  }
 }

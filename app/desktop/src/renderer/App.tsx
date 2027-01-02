@@ -236,7 +236,6 @@ export function App({ settings }: { settings: SettingsController }) {
                 scope={`${active}:${project?.id ?? ''}`}
                 projectId={project?.id}
                 binding={binding}
-                turns={turns}
                 slots={review.slots}
               >
                 {header}
@@ -270,7 +269,6 @@ export function App({ settings }: { settings: SettingsController }) {
                             : undefined
                         }
                         onRetry={runtime.retry}
-                        onCancel={runtime.cancel}
                         onOpenDraft={setArtifact}
                       />
                     )}
@@ -322,6 +320,9 @@ export function App({ settings }: { settings: SettingsController }) {
                         canSend={canSend && (!review.loading || input.text.trimStart().startsWith('/'))}
                         input={input.text}
                         isSubmitting={sending?.sessionId === active && sending.source !== 'retry'}
+                        activeRun={runtime.activeRun}
+                        paused={runtime.paused}
+                        onToggleRun={runtime.toggleRun}
                         onChange={(text) => inputs.change(active, text)}
                         onSubmit={(command) => {
                           const options = session.options()

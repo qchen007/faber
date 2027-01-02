@@ -8,12 +8,14 @@ export function appendEvent(db: DatabaseSync, event: RunEvent) {
 }
 
 export function readEvents(db: DatabaseSync, runId: string, after: number, work: WorkRepository) {
-  const rows = db.prepare(`SELECT e.*, s.progress, w.body FROM events e
+  const rows = db.prepare(`SELECT e.*, s.progress, w.body, o.body AS output FROM events e
     LEFT JOIN agent_steps s USING(runId,sequence) LEFT JOIN work_steps w USING(runId,sequence)
+    LEFT JOIN agent_outputs o USING(runId,sequence)
     WHERE e.runId = ? AND e.sequence > ? ORDER BY e.sequence`).iterate(runId, after)
   return Array.from(rows, row => runEvent.parse({
     runId: row.runId, sequence: row.sequence, status: row.status, updatedAt: row.updatedAt,
     progress: row.progress ? JSON.parse(String(row.progress)) : undefined,
     activity: work.activity(row),
+    modelOutput: work.output(row),
   }))
 }
