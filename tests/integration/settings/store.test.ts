@@ -37,6 +37,20 @@ test('迁移旧偏好，连续修改只保存最终值，重启后读取', async
   expect(readdirSync(directory)).toEqual(['settings.json'])
 })
 
+test('旧设置缺少深度思考开关时默认开启，非法类型被拒绝', () => {
+  const legacy = Object.fromEntries(
+    Object.entries(defaultPreferences()).filter(([key]) => key !== 'showReasoning'),
+  )
+  writeFileSync(file, JSON.stringify(legacy))
+  const store = new SettingsStore(directory)
+  expect(store.current).toEqual(defaultPreferences())
+  expect(store.current.showReasoning).toBe(true)
+  expect(
+    settingsCommand.safeParse({ type: 'update', value: { ...defaultPreferences(), showReasoning: 'yes' } })
+      .success,
+  ).toBe(false)
+})
+
 test('损坏的文件隔离后可重新保存，丢失的背景安全回退', async () => {
   writeFileSync(file, '{invalid')
   const store = new SettingsStore(directory)

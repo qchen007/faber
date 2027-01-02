@@ -177,11 +177,11 @@ export function groupLabel(steps: Step[]) {
 
 type Block =
   | { kind: 'message'; key: number; text: string }
-  | { kind: 'reasoning'; key: number; turns: number[] }
+  | { kind: 'reasoning'; key: number; turns: { turn: number; text?: string }[] }
   | { kind: 'approval'; key: number; title: string }
   | { kind: 'tools'; key: number; family: string; steps: Step[] }
 
-export function projectTimeline(events: RunEvent[]) {
+export function projectTimeline(events: RunEvent[], showReasoning = true) {
   const steps = projectSteps(events)
   const bySequence = new Map(steps.map((s) => [s.key, s]))
   const blocks: Block[] = []
@@ -203,10 +203,11 @@ export function projectTimeline(events: RunEvent[]) {
       continue
     }
     if (modelOutput?.text) blocks.push({ kind: 'message', key: sequence, text: modelOutput.text })
-    if (modelOutput?.reasoned) {
+    if (showReasoning && (modelOutput?.reasoned || modelOutput?.reasoning)) {
+      const entry = { turn, ...(modelOutput.reasoning ? { text: modelOutput.reasoning } : {}) }
       const last = blocks.at(-1)
-      if (last?.kind === 'reasoning') last.turns.push(turn)
-      else blocks.push({ kind: 'reasoning', key: sequence, turns: [turn] })
+      if (last?.kind === 'reasoning') last.turns.push(entry)
+      else blocks.push({ kind: 'reasoning', key: sequence, turns: [entry] })
     }
     if (overview.length && (step || modelOutput || approvalId)) {
       for (const item of overview) append(item)

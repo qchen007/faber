@@ -79,6 +79,7 @@ export function useSettings(initial: Awaited<ReturnType<typeof loadSettings>>) {
     warning,
     changeAppearance,
     setEnterToSend: (enterToSend: boolean) => update({ enterToSend }),
+    setShowReasoning: (showReasoning: boolean) => update({ showReasoning }),
     retry: () => failed.current && send(failed.current),
     reset: () => send({ type: 'resetAppearance' }),
     selectImage: () => send({ type: 'selectBackground' }),

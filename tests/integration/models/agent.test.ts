@@ -56,8 +56,9 @@ test('T12 交错参数分片只在完整结束后返回', async () => {
   expect((await aggregate(new Response(plain), true)).calls).toEqual([])
   const thought = frame({ reasoning_content: 'PRIVATE' }) + frame({ reasoning_content: 'HIDDEN' })
   const reply = await aggregate(new Response(thought + frame({ content: '公开内容' }, 'stop') + done), true)
-  expect(reply).toMatchObject({ text: '公开内容', reasoned: true })
-  expect(JSON.stringify(reply)).not.toMatch(/PRIVATE|HIDDEN/)
+  expect(reply).toMatchObject({ text: '公开内容', reasoned: true, reasoning: 'PRIVATEHIDDEN' })
+  const leaked = frame({ reasoning_content: '包含 sk-secret 的思考' }) + frame({ content: '公开内容' }, 'stop') + done
+  await expect(aggregate(new Response(leaked), true, 'sk-secret')).rejects.toThrow()
 })
 test('T11 获取凭据期间连接版本变化时零发送，准备句柄不能再次使用', async () => {
   const model = createModel('gpt-4o', 'manual')

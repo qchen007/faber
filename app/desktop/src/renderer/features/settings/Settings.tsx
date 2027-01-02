@@ -79,7 +79,7 @@ interface Props {
 }
 
 export function Settings({ settings, models, section }: Props) {
-  const { value, setEnterToSend, error, warning, retry } = settings
+  const { value, setEnterToSend, setShowReasoning, error, warning, retry } = settings
   const sectionRef = useRef<HTMLElement>(null)
   useEffect(() => {
     if (error) sectionRef.current?.scrollTo({ top: 0 })
@@ -110,7 +110,14 @@ export function Settings({ settings, models, section }: Props) {
             }
           />
         )}
-        {section === 'general' && <General enterToSend={value.enterToSend} onChange={setEnterToSend} />}
+        {section === 'general' && (
+          <General
+            enterToSend={value.enterToSend}
+            showReasoning={value.showReasoning}
+            onChange={setEnterToSend}
+            onShowReasoning={setShowReasoning}
+          />
+        )}
         {section === 'appearance' && <Appearance settings={settings} />}
         {section === 'models' && <Models controller={models} />}
       </div>

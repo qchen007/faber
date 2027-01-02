@@ -7,7 +7,10 @@ import type { Challenge, Consent, Permit } from '@faber/actions'
 // Only the public message beside tool calls belongs in the timeline. The final answer lives on the run.
 export function turnOutput(response: ModelResponse) {
   const text = response.calls.length ? response.text.trim() : ''
-  if (text || response.reasoned) return { text, reasoned: !!response.reasoned }
+  const reasoning = response.reasoning?.trim() ? response.reasoning : undefined
+  const reasoned = !!(response.reasoned || reasoning)
+  if (text || reasoned)
+    return { text, reasoned, ...(reasoning ? { reasoning } : {}) }
 }
 
 export interface PrivateMethods {

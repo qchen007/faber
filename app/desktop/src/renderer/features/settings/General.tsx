@@ -1,13 +1,15 @@
-import { DatabaseOutlined, LaptopOutlined, SendOutlined } from '@ant-design/icons'
+import { BulbOutlined, DatabaseOutlined, LaptopOutlined, SendOutlined } from '@ant-design/icons'
 import { Switch } from 'antd'
 import styles from './Settings.module.css'
 
 interface Props {
   enterToSend: boolean
+  showReasoning: boolean
   onChange(send: boolean): void
+  onShowReasoning(show: boolean): void
 }
 
-export function General({ enterToSend, onChange }: Props) {
+export function General({ enterToSend, showReasoning, onChange, onShowReasoning }: Props) {
   return (
     <>
       <section>
@@ -30,6 +32,18 @@ export function General({ enterToSend, onChange }: Props) {
               </small>
             </div>
             <Switch aria-label="按 Enter 发送" checked={enterToSend} onChange={onChange} />
+          </div>
+          <div className={styles.row}>
+            <BulbOutlined aria-hidden />
+            <div>
+              <strong>显示深度思考内容</strong>
+              <small>
+                {showReasoning
+                  ? '执行时间线可展开查看模型的完整推理正文。'
+                  : '执行时间线不显示深度思考内容及标识，推理正文仍保存在本机执行记录中。'}
+              </small>
+            </div>
+            <Switch aria-label="显示深度思考内容" checked={showReasoning} onChange={onShowReasoning} />
           </div>
         </div>
       </section>

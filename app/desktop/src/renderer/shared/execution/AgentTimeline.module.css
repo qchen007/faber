@@ -149,6 +149,17 @@
 .approval {
   --tone: light-dark(#8b5b0d, #f3bd65);
 }
+.reasoning {
+  padding: 6px 0;
+}
+.reasoning small {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 0.9em;
+}
+.reasoning + .reasoning {
+  border-top: 1px solid var(--edge);
+}
 .controls {
   display: flex;
   gap: 8px;

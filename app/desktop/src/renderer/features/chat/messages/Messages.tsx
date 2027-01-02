@@ -11,6 +11,7 @@ import styles from './Messages.module.css'
 interface Props {
   turns: Entry[]
   progress: Record<string, ModelProgress>
+  showReasoning?: boolean
   contextStartTaskId?: string
   contextStartRunId?: string
   onResend?(input: string): void
@@ -22,6 +23,7 @@ interface Props {
 export function Messages({
   turns,
   progress,
+  showReasoning = true,
   onOpenDraft,
   contextStartTaskId,
   contextStartRunId,
@@ -83,7 +85,7 @@ export function Messages({
               )}
               {run.agent &&
                 (run.agent.spec.tools || run.agent.spec.export || run.agent.outcome === 'partial') && (
-                  <AgentTimeline key={run.runId} run={run} />
+                  <AgentTimeline key={run.runId} run={run} showReasoning={showReasoning} />
                 )}
               {run.model &&
               (run.status === 'completed' || (isActive(run.status) && progress[run.runId]?.text)) ? (

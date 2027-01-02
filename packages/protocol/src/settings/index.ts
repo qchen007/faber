@@ -31,6 +31,7 @@ export type Appearance = z.infer<typeof appearance>
 export const preferences = z.strictObject({
   version: z.literal(1),
   enterToSend: z.boolean(),
+  showReasoning: z.boolean(),
   appearance,
 })
 export type Preferences = z.infer<typeof preferences>
@@ -39,6 +40,7 @@ export function defaultPreferences(): Preferences {
   return {
     version: 1,
     enterToSend: true,
+    showReasoning: true,
     appearance: {
       colorMode: 'system',
       theme: 'default',

@@ -127,11 +127,11 @@ function StepRow({ step, run }: Props & { step: Step }) {
 }
 
 type Props = Pick<Entry, 'run'>
-export function AgentTimeline({ run }: Props) {
+export function AgentTimeline({ run, showReasoning = true }: Props & { showReasoning?: boolean }) {
   const [events, setEvents] = useState<RunEvent[]>([])
   const [failed, setFailed] = useState(false)
   const [attempt, retry] = useState(0)
-  const { blocks, steps } = useMemo(() => projectTimeline(events), [events])
+  const { blocks, steps } = useMemo(() => projectTimeline(events, showReasoning), [events, showReasoning])
   const summary = summarize(steps)
   const { message } = App.useApp()
   const a = run.agent
@@ -199,7 +199,16 @@ export function AgentTimeline({ run }: Props) {
                   ))}
                 </ol>
               ) : (
-                block.turns.map((turn) => <div key={turn}>第 {turn} 轮 · 模型使用了推理</div>)
+                block.turns.map(({ turn, text }) =>
+                  text ? (
+                    <div key={turn} className={styles.reasoning}>
+                      <small>第 {turn} 轮</small>
+                      <Markdown text={text} streaming={false} />
+                    </div>
+                  ) : (
+                    <div key={turn}>第 {turn} 轮 · 模型使用了推理</div>
+                  ),
+                )
               )}
             </div>
           </details>

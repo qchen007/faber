@@ -13,8 +13,8 @@ function decode(parsed: unknown) {
   const legacy = z.strictObject({ enterToSend: z.boolean() }).safeParse(parsed)
   if (legacy.success) return { ...defaultPreferences(), ...legacy.data }
   // Only import current preference fields from disk. IPC validation remains strict.
-  const { version, enterToSend, appearance } = z.record(z.string(), z.unknown()).parse(parsed)
-  return preferences.parse({ version, enterToSend, appearance })
+  const { version, enterToSend, showReasoning, appearance } = z.record(z.string(), z.unknown()).parse(parsed)
+  return preferences.parse({ version, enterToSend, showReasoning: showReasoning ?? true, appearance })
 }
 
 // The single desktop window owns one small document. Coalesce continuous edits

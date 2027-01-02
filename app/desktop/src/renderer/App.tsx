@@ -38,7 +38,7 @@ export function App({ settings }: { settings: SettingsController }) {
   const { searching, openSearch, closeSearch } = useChatSearch()
   const [collapsed, setCollapsed] = useState(false)
   const [artifact, setArtifact] = useState<string>()
-  const { enterToSend } = settings.value
+  const { enterToSend, showReasoning } = settings.value
   const route: Route = selectedRoute ?? { page: 'chat' }
   const { page } = route
   const chat = workspace.chats.find((c) => c.id === active)
@@ -215,6 +215,7 @@ export function App({ settings }: { settings: SettingsController }) {
                       <Messages
                         key={`messages-${active}`}
                         turns={turns}
+                        showReasoning={showReasoning}
                         contextStartTaskId={chat?.contextStartTaskId}
                         contextStartRunId={chat?.contextStartRunId}
                         progress={runtime.progress}

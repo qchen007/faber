@@ -136,7 +136,10 @@ test('中间回复分隔工具组，同一路径的实际读取、审批与推�
   const first = step(6, '等待审批 · 检查', 2, 'approval')
   const approved = step(7, '已核准 · 检查', 2)
   const { blocks } = projectTimeline([
-    { ...step(1, '模型响应'), modelOutput: { text: '准备检查', reasoned: true } },
+    {
+      ...step(1, '模型响应'),
+      modelOutput: { text: '准备检查', reasoned: true, reasoning: '先确认需要检查的内容' },
+    },
     {
       ...step(2, '搜索'),
       activity: { kind: 'search', target: 'add', count: 0, offset: 0, more: false, matches: [] },
@@ -160,5 +163,22 @@ test('中间回复分隔工具组，同一路径的实际读取、审批与推�
   ])
   const group = blocks[2]
   expect(group?.kind === 'tools' && groupLabel(group.steps)).toBe('搜索代码 1 次，读取文件 2 次')
+  expect(blocks[1]).toMatchObject({ turns: [{ turn: 1, text: '先确认需要检查的内容' }] })
+  expect(blocks[6]).toMatchObject({ turns: [{ turn: 3 }] })
   expect(blocks[4]).toMatchObject({ title: '检查' })
+})
+
+test('关闭深度思考显示时不生成推理区块，仅含推理的运行不显示任何区块', () => {
+  const events: RunEvent[] = [
+    { ...step(1, '模型响应'), modelOutput: { text: '', reasoned: true, reasoning: '隐藏的思考' } },
+    step(2, '检查 main.ts · passed', 2),
+  ]
+  expect(projectTimeline(events, false).blocks.map((b) => b.kind)).toEqual(['tools'])
+  const only: RunEvent[] = [
+    { ...step(1, '模型响应'), modelOutput: { text: '', reasoned: true, reasoning: '只有思考' } },
+  ]
+  expect(projectTimeline(only, false).blocks).toEqual([])
+  expect(projectTimeline(only).blocks).toMatchObject([
+    { kind: 'reasoning', turns: [{ turn: 1, text: '只有思考' }] },
+  ])
 })

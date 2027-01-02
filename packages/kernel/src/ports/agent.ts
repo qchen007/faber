@@ -8,6 +8,7 @@ export interface ModelResponse {
   calls: ToolIntent[]
   usage?: number
   reasoned?: boolean
+  reasoning?: string
 }
 export interface LoopFrame {
   turns: number

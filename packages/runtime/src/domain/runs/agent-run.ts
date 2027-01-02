@@ -71,7 +71,11 @@ export interface ActionRecord {
   dispatchId?: string
   evidence?: string
 }
-export const modelOutput = z.strictObject({ text: z.string().max(64_000), reasoned: z.boolean() })
+export const modelOutput = z.strictObject({
+  text: z.string().max(64_000),
+  reasoned: z.boolean(),
+  reasoning: z.string().max(64_000).optional(),
+})
 
 export interface StepRecord {
   modelOutput?: z.infer<typeof modelOutput>
