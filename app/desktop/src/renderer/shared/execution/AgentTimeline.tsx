@@ -25,6 +25,7 @@ import {
   projectTimeline,
   type Step,
   summarize,
+  timelineLabel,
 } from './projection'
 import { StepResult } from './StepResult'
 
@@ -136,6 +137,15 @@ export function AgentTimeline({ run, showReasoning = true }: Props & { showReaso
   const { message } = App.useApp()
   const a = run.agent
   const callId = a?.callId
+  const active = isActive(run.status)
+  const partial = a?.outcome === 'partial'
+  const unknown = a?.outcome === 'unknown'
+  const lastIssue = steps.findLast((s) => s.kind === 'issue')
+  const hasProblem = !!summary.failed || !!lastIssue || partial || unknown || run.status === 'failed'
+  const [expanded, setExpanded] = useState(active || hasProblem)
+  useEffect(() => {
+    setExpanded(active || hasProblem)
+  }, [active, hasProblem])
   const after = events.at(-1)?.sequence ?? 0
   const pending = after < run.sequence
   useEffect(() => {
@@ -157,63 +167,72 @@ export function AgentTimeline({ run, showReasoning = true }: Props & { showReaso
     }
   }, [after, run.runId, pending, attempt])
   if (!a) return null
-  const active = isActive(run.status)
   const paused = a.phase === 'paused'
   const approval = active && !!a.approvalId
-  const unknown = a.outcome === 'unknown'
-  const partial = a.outcome === 'partial'
   const problem = summary.failed
-  const lastIssue = steps.findLast((s) => s.kind === 'issue')
-  const time = elapsed(events)
+  const time = elapsed(events, active ? undefined : run.updatedAt)
+  const label = timelineLabel(run.status, time)
   if (!active && !blocks.length && !failed && !unknown && !partial) return null
   return (
     <div className={styles.timeline}>
-      {blocks.map((block) => {
-        const key = `${block.kind}-${block.key}`
-        if (block.kind === 'message')
-          return (
-            <div key={key} className={styles.message}>
-              <Markdown text={block.text} streaming={false} />
-            </div>
-          )
-        if (block.kind === 'approval')
-          return (
-            <div key={key} className={styles.granted}>
-              <SafetyOutlined /> 权限审批已通过 · {block.title}
-            </div>
-          )
-        return (
-          <details className={styles.flow} key={key}>
-            <summary>
-              <RightOutlined />
-              <span>
-                {block.kind === 'tools'
-                  ? groupLabel(block.steps)
-                  : block.turns.length > 1
-                    ? `深度思考 ${block.turns.length} 次`
-                    : '深度思考'}
-              </span>
-              {time && blocks.length === 1 && <time>· {time}</time>}
-            </summary>
-            <div className={styles.steps}>
-              {block.kind === 'tools' ? (
-                <ol>
-                  {block.steps.map((step) => (
-                    <StepRow key={step.key} step={step} run={run} />
-                  ))}
-                </ol>
-              ) : (
-                block.turns.map(({ turn, text }) => (
-                  <div key={turn} className={styles.reasoning}>
-                    <small>第 {turn} 轮</small>
-                    <Markdown text={text} streaming={false} />
-                  </div>
-                ))
-              )}
-            </div>
-          </details>
-        )
-      })}
+      {!!blocks.length && (
+        <details
+          className={styles.process}
+          open={expanded}
+          onToggle={(event) => setExpanded(event.currentTarget.open)}
+        >
+          <summary>
+            <RightOutlined />
+            <span>{active ? '执行过程' : label}</span>
+            {!active && time && <time>· 用时 {time}</time>}
+          </summary>
+          {blocks.map((block) => {
+            const key = `${block.kind}-${block.key}`
+            if (block.kind === 'message')
+              return (
+                <div key={key} className={styles.message}>
+                  <Markdown text={block.text} streaming={false} />
+                </div>
+              )
+            if (block.kind === 'approval')
+              return (
+                <div key={key} className={styles.granted}>
+                  <SafetyOutlined /> 权限审批已通过 · {block.title}
+                </div>
+              )
+            return (
+              <details className={styles.flow} key={key}>
+                <summary>
+                  <RightOutlined />
+                  <span>
+                    {block.kind === 'tools'
+                      ? groupLabel(block.steps)
+                      : block.turns.length > 1
+                        ? `深度思考 ${block.turns.length} 次`
+                        : '深度思考'}
+                  </span>
+                </summary>
+                <div className={styles.steps}>
+                  {block.kind === 'tools' ? (
+                    <ol>
+                      {block.steps.map((step) => (
+                        <StepRow key={step.key} step={step} run={run} />
+                      ))}
+                    </ol>
+                  ) : (
+                    block.turns.map(({ turn, text }) => (
+                      <div key={turn} className={styles.reasoning}>
+                        <small>第 {turn} 轮</small>
+                        <Markdown text={text} streaming={false} />
+                      </div>
+                    ))
+                  )}
+                </div>
+              </details>
+            )
+          })}
+        </details>
+      )}
       {failed && (
         <Button size="small" onClick={() => retry(attempt + 1)}>
           重新读取执行记录

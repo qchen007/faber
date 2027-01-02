@@ -232,10 +232,24 @@ export function duration(ms: number) {
   return seconds < 60 ? `${seconds} 秒` : `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`
 }
 
-export function elapsed(events: RunEvent[]) {
+export function elapsed(events: RunEvent[], end?: number) {
   const start = events[0]
-  const end = events.find((e) => !isActive(e.status))
-  if (start && end && end.updatedAt >= start.updatedAt) return duration(end.updatedAt - start.updatedAt)
+  if (!start) return
+  const finished = events.find((e) => !isActive(e.status))
+  const at = finished ? finished.updatedAt : end
+  if (at !== undefined && at >= start.updatedAt) return duration(at - start.updatedAt)
+}
+
+const outcomes: Record<Exclude<Run['status'], 'queued' | 'running'>, string> = {
+  completed: '已完成',
+  failed: '执行失败',
+  cancelled: '已取消',
+  interrupted: '已中断',
+}
+
+export function timelineLabel(status: Run['status'], time?: string) {
+  if (status === 'queued' || status === 'running') return
+  return time ? `${outcomes[status]} · 用时 ${time}` : outcomes[status]
 }
 
 export function summarize(steps: Step[]) {

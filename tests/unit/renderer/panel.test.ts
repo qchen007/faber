@@ -4,6 +4,7 @@ import {
   projectSteps,
   projectTimeline,
   summarize,
+  timelineLabel,
 } from '@desktop/renderer/shared/execution/projection'
 import {
   initialLayout,
@@ -129,6 +130,17 @@ test('没有真实步骤时不堆叠模型状态，耗时截至首次终态', ()
   ]
   expect(projectSteps(events)).toEqual([])
   expect(elapsed(events)).toBe('8 秒')
+  expect(elapsed([step(1, '等待执行')], 5001)).toBe('5 秒')
+})
+
+test('折叠组标题按运行终态显示，运行中不显示', () => {
+  expect(timelineLabel('completed', '8 秒')).toBe('已完成 · 用时 8 秒')
+  expect(timelineLabel('completed')).toBe('已完成')
+  expect(timelineLabel('failed', '3 秒')).toBe('执行失败 · 用时 3 秒')
+  expect(timelineLabel('cancelled')).toBe('已取消')
+  expect(timelineLabel('interrupted')).toBe('已中断')
+  expect(timelineLabel('running', '8 秒')).toBeUndefined()
+  expect(timelineLabel('queued')).toBeUndefined()
 })
 
 test('中间回复分隔工具组，同一路径的实际读取、审批与推理轮次均保留', () => {

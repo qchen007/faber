@@ -20,6 +20,31 @@
 .granted {
   margin: 8px 0;
 }
+.process {
+  margin: 0 0 8px;
+}
+.process > summary {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 3px 0;
+  color: var(--muted);
+}
+.process > summary > :first-child {
+  font-size: 0.78em;
+  flex: none;
+  transition: transform 120ms;
+}
+.process[open] > summary > :first-child {
+  transform: rotate(90deg);
+}
+.process time {
+  white-space: nowrap;
+  font-size: 0.88em;
+}
 .flow {
   margin-left: 8px;
 }
