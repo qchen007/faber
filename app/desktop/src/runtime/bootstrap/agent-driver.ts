@@ -459,8 +459,13 @@ export async function driveAgent(
           issues.add(file.alias + ' · 文件已变化，检查结果不再有效。')
         }
       }
+      const artifactNote = workspace.artifacts.length
+        ? workspace.artifacts
+            .map(({ path, kind }) => `- ${kind === 'created' ? '新增' : '修改'} ${path}`)
+            .join('\n')
+        : undefined
       const notes = [
-        ...workspace.summaries,
+        ...(artifactNote ? [artifactNote] : []),
         ...(changed.size || checks.size ? [effectReport()] : []),
         ...issues,
       ]

@@ -542,6 +542,26 @@ test('派发登记后丢失确认，不重复写入', async () => {
   expect(readFileSync(join(f.path, 'main.ts'), 'utf8')).toContain('value')
 })
 
+test('执行摘要只列新增和修改的文件并去重', async () => {
+  const f = setup()
+  await f.bind()
+  f.calls.push(
+    ['read', { path: 'main.ts' }],
+    edit,
+    ['read', { path: 'main.ts' }],
+    ['editFiles', { edits: [{ path: 'main.ts', before: 'name', after: 'label' }] }],
+    ['editFiles', { edits: [{ path: 'new.ts', before: '', after: 'export const version = 1', create: true }] }],
+  )
+  const run = await f.finish(
+    await f.client.start('修改文件', id(), id(), { initialProjectId: f.projectId }),
+  )
+  expect(run.status, run.text).toBe('completed')
+  expect(run.text).toContain('- 修改 main.ts')
+  expect(run.text).toContain('- 新增 new.ts')
+  expect(run.text.match(/main\.ts/g)).toHaveLength(1)
+  expect(run.text).not.toContain('退出码')
+})
+
 test('同轮使用项目和外部附件，跳过写附件仍执行独立的项目修改', async () => {
   const f = setup()
   await f.bind()

@@ -44,7 +44,11 @@ export async function workspaceTools(
   const full = permission === 'full'
   const ref = spec.binding
   const root = ref && work && process.env.FABER_WORKBENCH !== '0' && spec.tools ? work.root(ref) : undefined
-  const summaries: string[] = []
+  const artifacts = new Map<string, 'created' | 'modified'>()
+  const recordArtifact = (path: string, created: boolean) => {
+    if (created) artifacts.set(path, 'created')
+    else if (!artifacts.has(path)) artifacts.set(path, 'modified')
+  }
   const issues = new Set<string>()
   const names: Tool[] = []
   if (root) {
@@ -193,7 +197,6 @@ export async function workspaceTools(
         result.duration +
         ' ms' +
         (full ? '' : ' · 同步 ' + result.changed + ' 个文件')
-      summaries.push(line)
       if (result.code !== 0) issues.add('命令未成功，请查看执行输出。')
       record(line, {
         kind: 'check',
@@ -259,7 +262,7 @@ export async function workspaceTools(
               ],
             },
           })
-        summaries.push('已写入 ' + path)
+        recordArtifact(path, previous === null)
         return { written: true }
       })
     }
@@ -287,7 +290,7 @@ export async function workspaceTools(
           live,
           () => {},
           (file) => {
-            summaries.push('已写入 ' + file.path)
+            recordArtifact(file.path, file.before === null)
             const parts = diffLines(file.before ?? '', file.after ?? '', { timeout: 50, maxEditLength: 3000 })
             let added = 0,
               removed = 0
@@ -314,7 +317,6 @@ export async function workspaceTools(
         projectCheck({ path, profile, digest: files.digest, files: files.files, changeId: null }, signal),
       )
       record('检查 ' + path, { kind: 'check', check })
-      summaries.push(path + ' · ' + check.result)
       const failure = path + ' · 检查未通过或未运行。'
       if (check.result !== 'passed') issues.add(failure)
       else issues.delete(failure)
@@ -346,7 +348,9 @@ export async function workspaceTools(
     context,
     definitions,
     issues,
-    summaries,
+    get artifacts() {
+      return [...artifacts].map(([path, kind]) => ({ path, kind }))
+    },
     projectPath(path: string) {
       if (!root) return
       const name = relative(root.path, path).replaceAll('\\', '/')
