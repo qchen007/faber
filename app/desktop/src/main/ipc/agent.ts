@@ -1,10 +1,11 @@
 import { dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
-import { selectRoot } from '@builtin/tools/workspace/tree'
+import { selectRoot, verifyRoot } from '@builtin/tools/workspace/tree'
 import {bindLocalPanel} from './local-panel'
 import { z } from 'zod'
 import { identify, readText } from '@builtin/tools/workspace/read-text'
 import {
   folderChannel,
+  openProjectChannel,
   citationChannel,
   citationRequest,
   sourcesChannel,
@@ -41,6 +42,21 @@ export function bindAgent(window: BrowserWindow, url: string, runtime: ReturnTyp
     const root = await selectRoot(result.filePaths[0])
     verifyWindow(event, window, url)
     return runtime.request({ type: 'bindDirectory', projectId, root })
+  })
+  ipcMain.handle(openProjectChannel, async (event, id: unknown) => {
+    verifyWindow(event, window, url)
+    const projectId = z.uuid().parse(id)
+    const board = await runtime.request({ type: 'listTasks', projectId, bindingOnly: true })
+    if (board.kind !== 'board' || !board.binding) return { kind: 'error', message: '该项目尚未绑定目录。' }
+    const { root: path, name, branch, identity } = board.binding
+    verifyWindow(event, window, url)
+    try {
+      await verifyRoot({ path, name, branch, identity })
+      if (await shell.openPath(path)) throw new Error('open failed')
+    } catch {
+      return { kind: 'error', message: '无法打开项目目录，请检查目录位置。' }
+    }
+    return { kind: 'opened' }
   })
   ipcMain.handle(citationChannel, async (event, params: unknown) => {
     verifyWindow(event, window, url)
@@ -127,5 +143,6 @@ export function bindAgent(window: BrowserWindow, url: string, runtime: ReturnTyp
     ipcMain.removeHandler(citationChannel)
     ipcMain.removeHandler(sourcesChannel)
     ipcMain.removeHandler(folderChannel)
+    ipcMain.removeHandler(openProjectChannel)
   })
 }

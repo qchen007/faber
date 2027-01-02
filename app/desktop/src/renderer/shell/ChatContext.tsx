@@ -8,7 +8,7 @@ import {
 } from '@ant-design/icons'
 import type { ChatPreferences, Project, Repository } from '@faber/sdk'
 import { App, Button, Dropdown } from 'antd'
-import { useCallback, useEffect, useState } from 'react'
+import { useState } from 'react'
 import { client, explain } from '../state/client'
 import styles from './ChatContext.module.css'
 
@@ -22,31 +22,6 @@ const permissions = {
   full: { label: '完全权限', title: '允许以当前系统账号跨目录读写文件、执行命令和安装依赖，无需逐项确认' },
 }
 
-export function useBinding(projectId?: string) {
-  const [snapshot, setSnapshot] = useState<{ version: number; binding?: Repository }>()
-  const [version, reload] = useState(0)
-  useEffect(() => {
-    let live = true
-    setSnapshot(undefined)
-    if (projectId)
-      void client
-        .binding(projectId)
-        .then((binding) => {
-          if (live) setSnapshot({ version, binding })
-        })
-        .catch(() => {})
-    return () => {
-      live = false
-    }
-  }, [projectId, version])
-  return {
-    binding:
-      snapshot?.version === version && snapshot.binding?.projectId === projectId
-        ? snapshot.binding
-        : undefined,
-    refresh: useCallback(() => reload((r) => r + 1), []),
-  }
-}
 export function Permission({
   value,
   onChange,

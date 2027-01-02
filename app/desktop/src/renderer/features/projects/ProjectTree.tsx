@@ -1,43 +1,47 @@
 import {
   FolderOpenOutlined,
   FolderOutlined,
-  FormOutlined,
   LoadingOutlined,
-  PlusOutlined,
+  PlusCircleOutlined,
   PushpinFilled,
   RightOutlined,
 } from '@ant-design/icons'
-import type { Chat } from '@faber/sdk'
+import type { Chat, Project } from '@faber/sdk'
 import { Button, Tooltip } from 'antd'
 import { useEffect, useState } from 'react'
 import { type ChatActions, ChatRow } from './ChatRow'
+import { ProjectDialog } from './ProjectDialog'
+import { ProjectMenu } from './ProjectMenu'
 import styles from './ProjectTree.module.css'
 
 interface Props {
   actions: ChatActions
   available: Chat[]
   selectedChat?: string
-  selectedProject?: string
   projectId?: string
   ready: boolean
-  onCreate(): void
-  onOpenProject(id: string): void
   onNewChat(id: string): void
+  onSaveProject(project: Project): Promise<boolean>
+  onRemoveProject(id: string): Promise<boolean>
+  onArchiveProject(id: string): Promise<boolean>
+  onBound(): void
 }
 
 export function ProjectTree({
   actions,
   available,
   selectedChat,
-  selectedProject,
   projectId,
   ready,
-  onCreate,
-  onOpenProject,
   onNewChat,
+  onSaveProject,
+  onRemoveProject,
+  onArchiveProject,
+  onBound,
 }: Props) {
   const { projects } = actions
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
+  const [editing, setEditing] = useState<Project>()
   const recent = [...available].sort((a, b) => b.updatedAt - a.updatedAt)
   const [all, setAll] = useState(false)
   const [seen, setSeen] = useState<Record<string, string>>({})
@@ -57,6 +61,15 @@ export function ProjectTree({
   useEffect(() => {
     if (projectId) setExpanded((prev) => new Set(prev).add(projectId))
   }, [projectId])
+
+  function toggle(id: string) {
+    setExpanded((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
 
   function row(chat: Chat, shortcut = false) {
     const meta =
@@ -89,43 +102,19 @@ export function ProjectTree({
 
   return (
     <div className={styles.tree}>
-      <div className={styles.projectHeader}>
-        <h2>项目</h2>
-        <Tooltip title="新建项目">
-          <Button
-            type="text"
-            aria-label="新建项目"
-            disabled={!ready}
-            icon={<PlusOutlined />}
-            size="small"
-            onClick={onCreate}
-          />
-        </Tooltip>
-      </div>
-      {!projects.length && (
-        <button type="button" className={`plain ${styles.empty}`} disabled={!ready} onClick={onCreate}>
-          <FolderOutlined />
-          创建第一个项目
-        </button>
-      )}
+      <h2>项目</h2>
       {projects.map((p) => {
         const open = expanded.has(p.id)
+        const hasActiveChats = available.some((c) => c.projectId === p.id)
         return (
           <div key={p.id}>
-            <div className={styles.folder} data-selected={p.id === selectedProject || undefined}>
+            <div className={styles.folder}>
               <button
                 type="button"
                 className={`plain ${styles.chevron}`}
                 aria-label={(open ? '收起' : '展开') + p.name}
                 aria-expanded={open}
-                onClick={() =>
-                  setExpanded((prev) => {
-                    const next = new Set(prev)
-                    if (open) next.delete(p.id)
-                    else next.add(p.id)
-                    return next
-                  })
-                }
+                onClick={() => toggle(p.id)}
               >
                 <RightOutlined rotate={open ? 90 : 0} />
               </button>
@@ -133,24 +122,42 @@ export function ProjectTree({
                 type="button"
                 className={`plain ${styles.label}`}
                 aria-label={p.name}
-                aria-current={p.id === selectedProject ? 'page' : undefined}
-                onClick={() => onOpenProject(p.id)}
+                aria-expanded={open}
+                onClick={() => toggle(p.id)}
               >
                 {open ? <FolderOpenOutlined /> : <FolderOutlined />}
                 <span>{p.name}</span>
               </button>
+              {p.pinned && (
+                <span className={styles.pin} role="img" aria-label="已置顶">
+                  <PushpinFilled />
+                </span>
+              )}
               {!open && available.some((c) => c.projectId === p.id && isUnread(c)) && (
                 <span className={styles.dot} role="img" aria-label="未读" />
               )}
-              <Button
-                size="small"
-                type="text"
-                disabled={!ready}
-                aria-label={`在 ${p.name} 中新建会话`}
-                title="新建会话"
-                icon={<FormOutlined />}
-                onClick={() => onNewChat(p.id)}
-              />
+              <div className={styles.rowActions}>
+                <ProjectMenu
+                  project={p}
+                  ready={ready}
+                  hasActiveChats={hasActiveChats}
+                  onEdit={setEditing}
+                  onPin={(project) => onSaveProject({ ...project, pinned: !project.pinned })}
+                  onArchive={(project) => onArchiveProject(project.id)}
+                  onDelete={(project) => onRemoveProject(project.id)}
+                />
+                <Tooltip title="新建会话">
+                  <Button
+                    className={styles.action}
+                    size="small"
+                    type="text"
+                    disabled={!ready}
+                    aria-label={`在 ${p.name} 中新建会话`}
+                    icon={<PlusCircleOutlined />}
+                    onClick={() => onNewChat(p.id)}
+                  />
+                </Tooltip>
+              </div>
             </div>
             {open && (
               <div className={styles.nested}>
@@ -170,6 +177,15 @@ export function ProjectTree({
         <Button type="text" size="small" block onClick={() => setAll(!all)}>
           {all ? '收起' : '显示更多'}
         </Button>
+      )}
+      {editing && (
+        <ProjectDialog
+          key={editing.id}
+          project={editing}
+          onSave={onSaveProject}
+          onClose={() => setEditing(undefined)}
+          onBound={onBound}
+        />
       )}
     </div>
   )

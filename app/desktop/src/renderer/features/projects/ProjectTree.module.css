@@ -16,38 +16,15 @@
   height: 32px;
   margin: 19px 0 3px;
 }
-.projectHeader {
-  display: flex;
-  align-items: center;
-  padding-right: 6px;
-  margin-top: 11px;
-}
-.projectHeader h2 {
-  margin: 0 auto 0 0;
-}
-.projectHeader button {
-  margin-left: 4px;
-  color: var(--muted);
-}
-.empty,
-.folder,
-.label {
-  display: flex;
-  align-items: center;
-}
-.empty {
-  width: 100%;
-  gap: 11px;
-  padding: 0 13px;
-  height: 40px;
-  border-radius: var(--radius);
-  font-size: 0.93rem;
-  color: var(--muted);
-}
 .hint {
   color: var(--muted);
   font-size: 0.93rem;
   padding: 5px 13px;
+}
+.folder,
+.label {
+  display: flex;
+  align-items: center;
 }
 .folder {
   border-radius: 8px;
@@ -61,17 +38,53 @@
   background: var(--accent);
   flex: none;
 }
-.folder > button:last-child {
+.pin {
   color: var(--muted);
+  font-size: 11px;
   flex-shrink: 0;
 }
-.folder:hover,
-.empty:hover {
-  background: var(--hover);
+.rowActions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
 }
-.folder[data-selected] {
-  background: var(--selected);
-  color: var(--accent);
+.action {
+  color: var(--muted);
+}
+.dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.dialog label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.directory {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.directory > span,
+.dialog label > span {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.directory p {
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.directoryActions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.folder:hover {
+  background: var(--hover);
 }
 .chevron {
   width: 26px;

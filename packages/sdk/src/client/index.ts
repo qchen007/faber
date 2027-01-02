@@ -35,6 +35,11 @@ export function createClient(bridge: AgentBridge) {
         throw new RequestError('PROTOCOL', '项目目录绑定失败。')
       return result
     },
+    async openWorkspace(projectId: string) {
+      const result = await bridge.openWorkspace?.(projectId)
+      if (!result) throw new RequestError('UNAVAILABLE', '此窗口无法打开项目目录。')
+      if (result.kind === 'error') throw new RequestError('UNAVAILABLE', result.message)
+    },
     unbindWorkspace: (bindingId: string, generation: number) =>
       request({ type: 'unbindWorkspace', bindingId, generation }, 'board'),
     listTasks: (projectId: string) => request({ type: 'listTasks', projectId }, 'board'),

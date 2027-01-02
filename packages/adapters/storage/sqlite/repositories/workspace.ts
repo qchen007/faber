@@ -57,7 +57,10 @@ export function readWorkspace(db: DatabaseSync) {
     ORDER BY v.createdAt DESC, v.rowid DESC`)
     .all()
   return workspace.parse({
-    projects: db.prepare('SELECT * FROM projects ORDER BY rowid DESC').all(),
+    projects: db
+      .prepare('SELECT id, name, pinned FROM projects ORDER BY pinned DESC, rowid DESC')
+      .all()
+      .map((row) => ({ id: String(row.id), name: String(row.name), pinned: !!row.pinned })),
     chats: chats.map(({ preferences, contextStartTaskId, contextStartRunId, ...row }) => ({
       ...row,
       ...readPreferences({ preferences, contextStartTaskId, contextStartRunId }),
@@ -86,11 +89,11 @@ function checkProject(db: DatabaseSync, id?: string | null) {
 export function applyChange(db: DatabaseSync, change: WorkspaceChange) {
   switch (change.type) {
     case 'saveProject': {
-      const { id, name } = change.project
+      const { id, name, pinned } = change.project
       if (db.prepare('SELECT 1 FROM projects WHERE name=? COLLATE NOCASE AND id<>?').get(name, id)) {
         throw new UserError('已有同名项目。')
       }
-      if (!db.prepare('UPDATE projects SET name=? WHERE id=?').run(name, id).changes)
+      if (!db.prepare('UPDATE projects SET name=?, pinned=? WHERE id=?').run(name, Number(pinned), id).changes)
         throw new UserError('请先选择本地文件夹创建项目。')
       return
     }
@@ -98,6 +101,11 @@ export function applyChange(db: DatabaseSync, change: WorkspaceChange) {
       // SQLite foreign keys cannot span the temporary chat DB and the project catalog.
       db.prepare('UPDATE chats SET projectId=NULL WHERE projectId=?').run(change.id)
       db.prepare('DELETE FROM projects WHERE id=?').run(change.id)
+      return
+    case 'archiveProject':
+      checkProject(db, change.id)
+      db.prepare(`UPDATE chats SET archived=? WHERE projectId=?
+        AND id NOT IN (SELECT id FROM schedules)`).run(Number(change.archived), change.id)
       return
     case 'createChat':
       checkProject(db, change.projectId)

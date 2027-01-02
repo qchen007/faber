@@ -1,5 +1,5 @@
 import { expectsName, isScheduleOption, splitCommand } from '@desktop/renderer/shared/commands'
-import { projectContents, workspaceView } from '@desktop/renderer/state/workspace'
+import { workspaceView } from '@desktop/renderer/state/workspace'
 import type { Chat, DraftSummary, Workspace } from '@faber/sdk'
 import { expect, test } from 'vitest'
 
@@ -7,7 +7,7 @@ function chat(id: string, updatedAt: number, options?: Partial<Chat>): Chat {
   return { id, title: id, updatedAt, projectId: 'p', pinned: false, archived: false, ...options }
 }
 
-test('工作区保留侧栏顺序，恢复最近普通聊天，项目文件包含归档和计划产物', () => {
+test('工作区保留侧栏顺序，恢复最近普通聊天并归档其他聊天', () => {
   const chats = [
     chat('pin', 1, { pinned: true }),
     chat('plan', 5),
@@ -17,7 +17,7 @@ test('工作区保留侧栏顺序，恢复最近普通聊天，项目文件包�
   ]
   const data: Workspace = {
     chats,
-    projects: [{ id: 'p', name: '测试' }],
+    projects: [{ id: 'p', name: '测试', pinned: false }],
     schedules: [
       {
         id: 'plan',
@@ -45,9 +45,6 @@ test('工作区保留侧栏顺序，恢复最近普通聊天，项目文件包�
   expect(view.visible.map((c) => c.id)).toEqual(['pin', 'other', 'local'])
   expect(view.latest?.id).toBe('other')
   expect(view.archived.map((c) => c.id)).toEqual(['archive'])
-  const project = projectContents(view, 'p')
-  expect(project.chats.map((c) => c.id)).toEqual(['pin', 'local'])
-  expect(project.files.map((d) => d.sessionId)).toEqual(['pin', 'plan', 'archive', 'local'])
   const removed = workspaceView({ ...data, schedules: [] })
   expect(removed.latest?.id).toBe('plan')
   expect(removed.visible.map((c) => c.id)).toContain('plan')

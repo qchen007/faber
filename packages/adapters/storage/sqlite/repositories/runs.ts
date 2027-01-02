@@ -82,6 +82,13 @@ export class SqliteRunStore implements RunStore {
           .some((column) => column.name === 'contextStartRunId')
       )
         this.db.exec('ALTER TABLE chat_settings ADD COLUMN contextStartRunId TEXT')
+      if (
+        !this.db
+          .prepare('PRAGMA table_info(projects)')
+          .all()
+          .some((column) => column.name === 'pinned')
+      )
+        this.db.exec('ALTER TABLE projects ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0')
       // The prior worker may have terminated between cancellation and a late external receipt.
       this.db.exec(`UPDATE action_calls SET state='unknown' WHERE state='dispatchCommitted'
         AND runId IN (SELECT runId FROM runs WHERE status NOT IN ('queued','running'))`)

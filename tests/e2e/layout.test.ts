@@ -99,15 +99,22 @@ test('渲染后的侧栏和输入提示文字达到 4.5 倍对比度，窄窗口
     await editor.press('Escape')
     const name = '项目规划和测试超长标题'.repeat(7)
     await selectFolder(app, name)
-    await button('新建项目').click()
-    const title = page.getByRole('heading', { name })
-    await title.waitFor()
-    expect(await button(name).getAttribute('aria-current')).toBe('page')
-    expect(await title.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true)
+    await page.getByRole('button', { name: '选择会话项目' }).click()
+    await page.getByText('新建项目…', { exact: true }).click()
+    const label = page.locator('aside').getByRole('button', { name, exact: true })
+    await label.waitFor()
+    expect(
+      await label.evaluate((node) =>
+        [...node.querySelectorAll('span')].some((span) => span.scrollWidth > span.clientWidth),
+      ),
+    ).toBe(true)
     await button('收起侧栏').click()
     expect(await page.getByRole('complementary').count()).toBe(0)
     await button('展开侧栏').click()
-    await page.getByRole('button', { name: '在项目中新建聊天' }).click()
+    await page
+      .locator('aside')
+      .getByRole('button', { name: `在 ${name} 中新建会话` })
+      .click()
     await editor.waitFor()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   })

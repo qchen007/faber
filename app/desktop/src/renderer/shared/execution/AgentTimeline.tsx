@@ -187,7 +187,11 @@ export function AgentTimeline({ run, showReasoning = true }: Props & { showReaso
             <summary>
               <RightOutlined />
               <span>
-                {block.kind === 'tools' ? groupLabel(block.steps) : `深度思考 ${block.turns.length} 次`}
+                {block.kind === 'tools'
+                  ? groupLabel(block.steps)
+                  : block.turns.length > 1
+                    ? `深度思考 ${block.turns.length} 次`
+                    : '深度思考'}
               </span>
               {time && blocks.length === 1 && <time>· {time}</time>}
             </summary>
@@ -199,16 +203,12 @@ export function AgentTimeline({ run, showReasoning = true }: Props & { showReaso
                   ))}
                 </ol>
               ) : (
-                block.turns.map(({ turn, text }) =>
-                  text ? (
-                    <div key={turn} className={styles.reasoning}>
-                      <small>第 {turn} 轮</small>
-                      <Markdown text={text} streaming={false} />
-                    </div>
-                  ) : (
-                    <div key={turn}>第 {turn} 轮 · 模型使用了推理</div>
-                  ),
-                )
+                block.turns.map(({ turn, text }) => (
+                  <div key={turn} className={styles.reasoning}>
+                    <small>第 {turn} 轮</small>
+                    <Markdown text={text} streaming={false} />
+                  </div>
+                ))
               )}
             </div>
           </details>

@@ -8,7 +8,7 @@ import type { Challenge, Consent, Permit } from '@faber/actions'
 export function turnOutput(response: ModelResponse) {
   const text = response.calls.length ? response.text.trim() : ''
   const reasoning = response.reasoning?.trim() ? response.reasoning : undefined
-  const reasoned = !!(response.reasoned || reasoning)
+  const reasoned = !!reasoning
   if (text || reasoned)
     return { text, reasoned, ...(reasoning ? { reasoning } : {}) }
 }

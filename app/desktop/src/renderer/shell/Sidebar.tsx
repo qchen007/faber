@@ -13,7 +13,7 @@ import { Mark } from '../shared/Brand'
 
 import styles from './Sidebar.module.css'
 
-export type Route = { page: 'project'; projectId: string } | { page: 'chat' | 'extensions' | 'schedules' }
+export type Route = { page: 'chat' | 'extensions' | 'schedules' }
 
 interface Props {
   page: Route['page']

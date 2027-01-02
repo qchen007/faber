@@ -294,7 +294,7 @@ test('首轮请求只发送项目目录路径，不预读文件内容，模型�
   mkdirSync(join(f.path, 'src'))
   await f.bind()
   f.restart()
-  await f.client.workspace({ type: 'saveProject', project: { id: f.projectId, name: '地图库' } })
+  await f.client.workspace({ type: 'saveProject', project: { id: f.projectId, name: '地图库', pinned: false } })
   writeFileSync(join(f.path, '.git', 'HEAD'), 'ref: refs/heads/feature/maps\n')
   const session = id()
   const first = await f.finish(

@@ -23,7 +23,7 @@ type Tool = keyof typeof schemas
 const descriptions: Record<Tool, string> = {
   list: 'List visible project paths by prefix and offset.',
   search: 'Search a literal in project paths and file contents.',
-  read: 'Read lines of a relative project path. Read each version before editing.',
+  read: 'Read lines of a relative project path (default 80, max 200, up to 16000 bytes; returns totalLines, eof, nextLine). Continue from nextLine; prefer 80-200 line ranges around search hits. Read before editing.',
   editFiles:
     'Write project files immediately. Replace unique, previously read literal before by after. For new files use create:true and before:"". Use LF.',
   runCheck:

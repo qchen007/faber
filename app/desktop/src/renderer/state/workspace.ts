@@ -18,13 +18,3 @@ export function workspaceView(data: Workspace) {
 }
 
 export type WorkspaceView = ReturnType<typeof workspaceView>
-
-export function projectContents(workspace: WorkspaceView, projectId: string) {
-  const members = new Set(
-    workspace.chats.filter((chat) => chat.projectId === projectId).map((chat) => chat.id),
-  )
-  return {
-    chats: workspace.visible.filter((chat) => members.has(chat.id)),
-    files: workspace.drafts.filter((draft) => members.has(draft.sessionId)),
-  }
-}

@@ -13,6 +13,7 @@ export const citationRequest = z.strictObject({
   index: z.int().nonnegative(),
 })
 export const folderChannel = 'faber:select-folder:v1'
+export const openProjectChannel = 'faber:open-project:v1'
 export const panelChannel = 'faber:local-panel:v1'
 const panelTarget = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -30,6 +31,11 @@ export const panelRequest = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('read'), target: panelTarget, path: relativePath.min(1) }),
   z.strictObject({ type: z.literal('terminal'), target: panelTarget }),
 ])
+export const openProjectReply = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('opened') }),
+  z.strictObject({ kind: z.literal('error'), message: z.string() }),
+])
+export type OpenProjectReply = z.infer<typeof openProjectReply>
 export const panelResponse = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('local'), id: z.uuid(), name: z.string() }),
   z.strictObject({
@@ -92,6 +98,7 @@ export const responseEnvelope = z.strictObject({ id: z.uuid(), result: response 
 export interface AgentBridge {
   panel?(request: PanelRequest): Promise<PanelResponse>
   pickWorkspace?(projectId: string): Promise<Response | null>
+  openWorkspace?(projectId: string): Promise<OpenProjectReply>
   verifyCitation?(params: z.infer<typeof citationRequest>): Promise<string>
   selectSources?(sessionId: string): Promise<z.infer<typeof pickedSources>>
   openLink?(url: string): Promise<void>

@@ -1,6 +1,6 @@
 export const workspaceSchema = `
   CREATE TABLE IF NOT EXISTS projects (
-    id TEXT PRIMARY KEY, name TEXT NOT NULL
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, pinned INTEGER NOT NULL DEFAULT 0
   ) STRICT;
   CREATE TABLE IF NOT EXISTS project_directories (
     projectId TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,

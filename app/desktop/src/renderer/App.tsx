@@ -8,22 +8,21 @@ import { useChatInputs } from './features/chat/use-chat-inputs'
 import { Extensions } from './features/extensions/Extensions'
 import type { ChatActions } from './features/projects/ChatRow'
 import { ProjectTree } from './features/projects/ProjectTree'
-import { ProjectView } from './features/projects/ProjectView'
 import { Search } from './features/projects/Search'
 import { Schedules } from './features/schedules/Schedules'
 import { Settings, SettingsMenu, type SettingsSection } from './features/settings/Settings'
 import { RevisionDialog } from './shared/artifacts/RevisionDialog'
 import { Mark } from './shared/Brand'
 import { PanelCache, PanelToggle, WorkArea } from './shared/panel/WorkArea'
-import { ChatContext, Directory, Permission, useBinding } from './shell/ChatContext'
+import { ChatContext, Permission } from './shell/ChatContext'
 import { Header, ModelPicker } from './shell/Header'
 import { type Route, Sidebar } from './shell/Sidebar'
 import { useChatSearch } from './shell/use-chat-search'
+import { useBinding } from './state/use-binding'
 import { useChatPreferences } from './state/use-chat-preferences'
 import { useModels } from './state/use-models'
 import { useRuntime } from './state/use-runtime'
 import type { SettingsController } from './state/use-settings'
-import { projectContents } from './state/workspace'
 
 export function App({ settings }: { settings: SettingsController }) {
   const inputs = useChatInputs()
@@ -47,9 +46,7 @@ export function App({ settings }: { settings: SettingsController }) {
   const available = !!selected?.ready
   const canSend = runtime.canSend && !session.saving && (commands.length > 0 || available)
   const schedule = workspace.scheduleById.get(active)
-  const project = projects.find(
-    (p) => p.id === (route.page === 'project' ? route.projectId : chat ? chat.projectId : draftProject),
-  )
+  const project = projects.find((p) => p.id === (chat ? chat.projectId : draftProject))
   const repository = useBinding(project?.id)
   const binding = repository.binding
   const toolsReady =
@@ -81,8 +78,10 @@ export function App({ settings }: { settings: SettingsController }) {
     else setDraftProject(id)
   }
 
-  function openProject(projectId: string) {
-    navigate({ page: 'project', projectId })
+  async function removeProject(id: string) {
+    const removed = await runtime.removeProject(id)
+    if (removed && draftProject === id) setDraftProject(undefined)
+    return removed
   }
 
   function choose(command: string) {
@@ -181,10 +180,11 @@ export function App({ settings }: { settings: SettingsController }) {
             ready={ready}
             projectId={project?.id}
             selectedChat={page === 'chat' ? active : undefined}
-            selectedProject={route.page === 'project' ? route.projectId : undefined}
-            onCreate={() => void createProject(openProject)}
             onNewChat={newProjectChat}
-            onOpenProject={openProject}
+            onSaveProject={runtime.saveProject}
+            onRemoveProject={removeProject}
+            onArchiveProject={(id) => runtime.archiveProject(id, true)}
+            onBound={repository.refresh}
           />
         </Sidebar>
         {searching && <Search {...{ actions, visible, archived }} onClose={closeSearch} />}
@@ -286,29 +286,6 @@ export function App({ settings }: { settings: SettingsController }) {
               </WorkArea>
             ) : (
               header
-            )}
-            {page === 'project' && project && (
-              <ProjectView
-                project={project}
-                directory={
-                  <Directory
-                    project={project}
-                    binding={binding}
-                    disabled={pending || !ready}
-                    onBound={repository.refresh}
-                  />
-                }
-                actions={actions}
-                {...projectContents(workspace, project.id)}
-                onOpenDraft={setArtifact}
-                onCreateChat={newProjectChat}
-                onSave={runtime.saveProject}
-                onRemove={async (id) => {
-                  const removed = await runtime.removeProject(id)
-                  if (removed) openChat()
-                  return removed
-                }}
-              />
             )}
             {page === 'schedules' && (
               <Schedules

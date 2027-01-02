@@ -69,6 +69,10 @@ const source = z.strictObject({
   end: version,
   digest: hash,
   text: z.string().max(16384),
+  totalLines: z.int().positive().optional(),
+  eof: z.boolean().optional(),
+  truncated: z.boolean().optional(),
+  nextLine: version.optional(),
 })
 const comparison = z.strictObject({
   path,

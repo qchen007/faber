@@ -152,6 +152,7 @@ const lookups = { search: '搜索代码', read: '读取文件', list: '查看目
 function family(step: Step) {
   return Object.hasOwn(lookups, step.kind) ? 'explore' : step.kind
 }
+const counted = (name: string, count: number) => (count > 1 ? `${name} ${count} 次` : name)
 
 export function groupLabel(steps: Step[]) {
   const first = steps[0]
@@ -162,22 +163,21 @@ export function groupLabel(steps: Step[]) {
       const name = lookups[step.kind as keyof typeof lookups]
       counts.set(name, (counts.get(name) ?? 0) + 1)
     }
-    return Array.from(counts, ([name, count]) => `${name} ${count} 次`).join('，')
+    return Array.from(counts, ([name, count]) => counted(name, count)).join('，')
   }
   if (first.kind === 'command')
     return (
-      '执行命令 ' +
-      steps.length +
-      ' 次 · ' +
+      counted('执行命令', steps.length) +
+      ' · ' +
       (steps.every((s) => s.tone === 'success') ? '成功' : '有命令未成功')
     )
-  if (first.kind === 'check') return `运行检查 ${steps.length} 次 · ${summarize(steps).text}`
+  if (first.kind === 'check') return `${counted('运行检查', steps.length)} · ${summarize(steps).text}`
   return summarize(steps).text
 }
 
 type Block =
   | { kind: 'message'; key: number; text: string }
-  | { kind: 'reasoning'; key: number; turns: { turn: number; text?: string }[] }
+  | { kind: 'reasoning'; key: number; turns: { turn: number; text: string }[] }
   | { kind: 'approval'; key: number; title: string }
   | { kind: 'tools'; key: number; family: string; steps: Step[] }
 
@@ -203,8 +203,8 @@ export function projectTimeline(events: RunEvent[], showReasoning = true) {
       continue
     }
     if (modelOutput?.text) blocks.push({ kind: 'message', key: sequence, text: modelOutput.text })
-    if (showReasoning && (modelOutput?.reasoned || modelOutput?.reasoning)) {
-      const entry = { turn, ...(modelOutput.reasoning ? { text: modelOutput.reasoning } : {}) }
+    if (showReasoning && modelOutput?.reasoning?.trim()) {
+      const entry = { turn, text: modelOutput.reasoning }
       const last = blocks.at(-1)
       if (last?.kind === 'reasoning') last.turns.push(entry)
       else blocks.push({ kind: 'reasoning', key: sequence, turns: [entry] })

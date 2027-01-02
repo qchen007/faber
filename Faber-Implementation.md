@@ -61,7 +61,7 @@
 | 功能入口 | 已接通 | 缺口 |
 | --- | --- | --- |
 | [新聊天](./app/desktop/src/renderer/features/chat/) | 命令补全、流式 Markdown、会话选模、自动裁剪历史、取消、重试和草稿预览。切换会话时分别保留当前窗口的输入 | 上下文摘要、工具、消息附件、逐步计划与审批 |
-| [项目与会话](./app/desktop/src/renderer/features/projects/) | 新建与重命名项目、项目树与详情、标题和消息搜索、置顶、移动、归档、恢复、确认删除。文件列表显示关联草稿 | 项目级指令、文件授权、项目记忆和知识库 |
+| [项目与会话](./app/desktop/src/renderer/features/projects/) | 新建、编辑、打开目录、置顶、归档全部会话与确认删除项目；项目栏展开或收起会话。标题和消息搜索、聊天置顶、移动、归档、恢复 | 项目级指令、文件授权、项目记忆和知识库 |
 | [定时任务](./app/desktop/src/renderer/features/schedules/Schedules.tsx) | 创建、编辑、启停、关联项目、立即执行及独立运行记录。支持每天、周一至周五和每周 | 后台常驻、离线补偿、时区选择、节假日历与通知 |
 | [插件与技能](./app/desktop/src/renderer/features/extensions/Extensions.tsx) | 分类型创建或找回草稿。与聊天和项目共用[修订编辑器](./app/desktop/src/renderer/shared/artifacts/RevisionDialog.tsx) | 市场、MCP 连接、安装、启用、更新、回滚 |
 | [设置](./app/desktop/src/renderer/features/settings/Settings.tsx) | 通用、外观与模型页，支持多连接、模型参数、系统加密凭据和会话选模 | 其他权限撤销、通知和数据清理 |

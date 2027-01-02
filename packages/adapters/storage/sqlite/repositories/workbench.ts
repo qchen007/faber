@@ -71,7 +71,7 @@ export class WorkRepository implements WorkStore {
         let name = label
         for (let i = 2; this.db.prepare('SELECT 1 FROM projects WHERE name=? COLLATE NOCASE').get(name); i++)
           name = label + ' ' + i
-        this.db.prepare('INSERT INTO projects VALUES(?,?)').run(projectId, name)
+        this.db.prepare('INSERT INTO projects(id,name) VALUES(?,?)').run(projectId, name)
       }
       const old = this.binding(projectId)
       const same = old?.identity === root.identity

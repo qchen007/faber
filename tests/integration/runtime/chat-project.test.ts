@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { fixture } from '../../fixtures/runtime'
 test('首条消息和项目归属一起保存，重复请求不能换项目，失败不留下空聊天', async () => {
   const { client, createProject } = fixture()
-  const project = { name: '草稿项目', id: crypto.randomUUID() }
+  const project = { name: '草稿项目', id: crypto.randomUUID(), pinned: false }
   await expect(client.workspace({ type: 'saveProject', project })).rejects.toThrow(/文件夹/)
   createProject(project)
   const result = await client.workspace({ type: 'saveProject', project: { ...project, name: '新名称' } })

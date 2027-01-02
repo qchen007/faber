@@ -63,6 +63,7 @@ export function useWorkspace() {
     },
     saveProject: (project: Project) => change({ type: 'saveProject', project }),
     removeProject: (id: string) => change({ type: 'removeProject', id }),
+    archiveProject: (id: string, archived: boolean) => change({ type: 'archiveProject', id, archived }),
     createChat: (projectId: string, id: string) => change({ type: 'createChat', projectId, id }),
     configureChat: (id: string, preferences: ChatPreferences) =>
       change({ type: 'configureChat', id, preferences }),

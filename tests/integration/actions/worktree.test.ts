@@ -130,6 +130,39 @@ test('W3 多次编辑基于已读版本，失败的批次不污染快照，原�
   expect(existsSync(join(path, 'new.ts'))).toBe(false)
 })
 
+test('读取返回总行数与续读指针，超长行裁剪而不报错', async () => {
+  const { tree, write } = await setup()
+  write('lines.txt', 'a\nb\nc\nd')
+  write('many.txt', Array.from({ length: 100 }, (_, i) => String(i).padStart(4, '0') + 'x'.repeat(996)).join('\n'))
+  write('long.ts', 'x'.repeat(20000) + '\nnext')
+  const c = await tree()
+  const first = c.read({ path: 'lines.txt', start: 1, count: 2 })
+  expect(first).toMatchObject({
+    start: 1,
+    end: 2,
+    text: 'a\nb',
+    totalLines: 4,
+    eof: false,
+    truncated: true,
+    nextLine: 3,
+  })
+  const rest = c.read({ path: 'lines.txt', start: first.nextLine!, count: 2 })
+  expect(rest).toMatchObject({ start: 3, end: 4, text: 'c\nd', eof: true, truncated: false })
+  expect(rest.nextLine).toBeUndefined()
+
+  const capped = c.read({ path: 'many.txt', start: 1, count: 200 })
+  expect(capped.end).toBeLessThan(80)
+  expect(capped).toMatchObject({ totalLines: 100, eof: false, truncated: true, nextLine: capped.end + 1 })
+  expect(capped.text.split('\n')).toHaveLength(capped.end)
+  expect(capped.text.split('\n').every((line) => line.length === 1000)).toBe(true)
+
+  const clipped = c.read({ path: 'long.ts', start: 1, count: 1 })
+  expect(clipped).toMatchObject({ start: 1, end: 1, totalLines: 2, eof: false, truncated: true, nextLine: 2 })
+  expect(clipped.text).toContain('已截断')
+  expect(Buffer.byteLength(clipped.text)).toBeLessThanOrEqual(16000)
+  expect(c.read({ path: 'long.ts', start: 2, count: 1 })).toMatchObject({ text: 'next', eof: true, truncated: false })
+})
+
 test.each(['before', 'during', 'partial', 'after'])('W5 冲突检测与逐文件回执 %s', async (at) => {
   const { root, tree, path, write, signal } = await setup()
   const candidate = await tree()

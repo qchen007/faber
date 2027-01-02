@@ -1,6 +1,8 @@
 import { ipcRenderer } from 'electron'
 import {
   folderChannel,
+  openProjectChannel,
+  openProjectReply,
   panelChannel,
   panelRequest,
   panelResponse,
@@ -28,6 +30,9 @@ export const agent: AgentBridge = {
   },
   async pickWorkspace(projectId) {
     return response.nullable().parse(await ipcRenderer.invoke(folderChannel, projectId))
+  },
+  async openWorkspace(projectId) {
+    return openProjectReply.parse(await ipcRenderer.invoke(openProjectChannel, projectId))
   },
   verifyCitation(params) {
     return ipcRenderer.invoke(citationChannel, citationRequest.parse(params))

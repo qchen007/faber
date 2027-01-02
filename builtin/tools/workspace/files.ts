@@ -18,7 +18,7 @@ export const operations = {
   read: z.strictObject({
     path,
     start: z.int().positive().default(1),
-    count: z.int().positive().max(160).default(80),
+    count: z.int().positive().max(200).default(80),
   }),
   editFiles: z.strictObject({
     edits: z
@@ -31,6 +31,20 @@ export const operations = {
 export type Tool = keyof typeof operations
 const normalize = (s: string) => s.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
 const digest = (s: string | null) => (s === null ? null : fingerprint(s))
+const READ_BYTES = 16_000
+const CLIPPED_MARKER = '\n…（本行超过单次读取上限，已截断；建议用搜索或命令提取）'
+function clip(line: string, bytes: number) {
+  if (Buffer.byteLength(line) <= bytes) return line
+  let out = ''
+  let used = 0
+  for (const char of line) {
+    const size = Buffer.byteLength(char)
+    if (used + size > bytes) break
+    out += char
+    used += size
+  }
+  return out
+}
 
 export function changeFile(
   path: string,
@@ -88,15 +102,36 @@ export class WorkspaceFiles {
     if (file === undefined) throw new ActionError('NOT_AVAILABLE')
     const lines = normalize(file).split('\n')
     if (start > lines.length) throw new ActionError('INVALID_RANGE')
-    const chunk = lines.slice(start - 1, start - 1 + count)
-    while (chunk.length && Buffer.byteLength(chunk.join('\n')) > 12000) chunk.pop()
-    if (!chunk.length) throw new ActionError('LINE_TOO_LONG')
+    const chunk: string[] = []
+    let size = 0
+    for (let i = start - 1; i < lines.length && chunk.length < count; i++) {
+      const line = lines[i]!
+      const bytes = Buffer.byteLength(line) + (chunk.length ? 1 : 0)
+      if (size + bytes > READ_BYTES) {
+        if (!chunk.length)
+          chunk.push(clip(line, READ_BYTES - Buffer.byteLength(CLIPPED_MARKER)) + CLIPPED_MARKER)
+        break
+      }
+      chunk.push(line)
+      size += bytes
+    }
     const text = chunk.join('\n'),
       end = start + chunk.length - 1,
+      more = end < lines.length,
       hash = fingerprint(file)
     const last = this.reads.get(path)
     this.reads.set(path, { digest: hash, chunks: [...(last?.digest === hash ? last.chunks : []), text] })
-    return { path, start, end, text, digest: hash }
+    return {
+      path,
+      start,
+      end,
+      text,
+      digest: hash,
+      totalLines: lines.length,
+      eof: !more,
+      truncated: more,
+      ...(more ? { nextLine: end + 1 } : {}),
+    }
   }
   async prepare({ edits }: z.infer<typeof operations.editFiles>): Promise<ChangeSet> {
     const next = new Map(this.files)

@@ -150,7 +150,7 @@ test('中间回复分隔工具组，同一路径的实际读取、审批与推�
     { ...first, progress: first.progress && { ...first.progress, callId: 'check' } },
     { ...approved, progress: approved.progress && { ...approved.progress, callId: 'check' } },
     step(8, '检查 main.ts · passed', 2),
-    { ...step(9, '模型响应', 3), modelOutput: { text: '', reasoned: true } },
+    { ...step(9, '模型响应', 3), modelOutput: { text: '', reasoned: true, reasoning: '确认检查结论' } },
   ])
   expect(blocks.map((b) => b.kind)).toEqual([
     'message',
@@ -162,10 +162,42 @@ test('中间回复分隔工具组，同一路径的实际读取、审批与推�
     'reasoning',
   ])
   const group = blocks[2]
-  expect(group?.kind === 'tools' && groupLabel(group.steps)).toBe('搜索代码 1 次，读取文件 2 次')
+  expect(group?.kind === 'tools' && groupLabel(group.steps)).toBe('搜索代码，读取文件 2 次')
   expect(blocks[1]).toMatchObject({ turns: [{ turn: 1, text: '先确认需要检查的内容' }] })
-  expect(blocks[6]).toMatchObject({ turns: [{ turn: 3 }] })
+  expect(blocks[6]).toMatchObject({ turns: [{ turn: 3, text: '确认检查结论' }] })
   expect(blocks[4]).toMatchObject({ title: '检查' })
+})
+
+test('单次操作不显示次数，超过一次才显示数量', () => {
+  const read = (key: number) => ({
+    ...step(key, '读取'),
+    activity: { kind: 'read' as const, path: 'a.ts', start: 1, end: 2 },
+  })
+  const command = step(2, '执行命令')
+  expect(groupLabel(projectSteps([read(1)]))).toBe('读取文件')
+  expect(groupLabel(projectSteps([read(1), read(2)]))).toBe('读取文件 2 次')
+  expect(
+    groupLabel(projectSteps([{ ...command, activity: { kind: 'command', exitCode: 0, duration: 5 } }])),
+  ).toBe('执行命令 · 成功')
+})
+
+test('空推理不生成深度思考区块，条数与模型返回的正文一致', () => {
+  const events: RunEvent[] = [
+    { ...step(1, '模型响应'), modelOutput: { text: '', reasoned: true } },
+    { ...step(2, '模型响应', 2), modelOutput: { text: '', reasoned: true, reasoning: '第一段思考' } },
+    { ...step(3, '模型响应', 3), modelOutput: { text: '', reasoned: true, reasoning: '第二段思考' } },
+  ]
+  expect(projectTimeline(events).blocks).toMatchObject([
+    {
+      kind: 'reasoning',
+      turns: [
+        { turn: 2, text: '第一段思考' },
+        { turn: 3, text: '第二段思考' },
+      ],
+    },
+  ])
+  const only = [{ ...step(1, '模型响应'), modelOutput: { text: '', reasoned: true } }]
+  expect(projectTimeline(only).blocks).toEqual([])
 })
 
 test('关闭深度思考显示时不生成推理区块，仅含推理的运行不显示任何区块', () => {

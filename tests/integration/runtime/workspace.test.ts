@@ -60,6 +60,33 @@ test('定时规则拒绝没有权限的命令、缺失参数、非法时间或�
   expect((await client.workspace()).schedules).toEqual([])
 })
 
+test('项目可置顶并归档全部普通会话，定时任务不受影响且可取消归档', async () => {
+  const { client, createProject } = fixture()
+  const a = { id: id(), name: '工程' }
+  const b = { id: id(), name: '设计' }
+  createProject(a)
+  createProject(b)
+  const chatA = id(), other = id(), chatB = id()
+  await client.workspace({ type: 'createChat', id: chatA, projectId: a.id })
+  await client.workspace({ type: 'createChat', id: other, projectId: a.id })
+  await client.workspace({ type: 'createChat', id: chatB, projectId: b.id })
+  const schedule = { ...plan(), projectId: a.id }
+  await client.workspace({ type: 'saveSchedule', schedule })
+  const pinned = await client.workspace({ type: 'saveProject', project: { ...a, pinned: true } })
+  expect(pinned.projects.map((p) => p.id)).toEqual([a.id, b.id])
+  expect(pinned.projects[0]?.pinned).toBe(true)
+  const archived = await client.workspace({ type: 'archiveProject', id: a.id, archived: true })
+  expect(archived.chats.find((c) => c.id === chatA)?.archived).toBe(true)
+  expect(archived.chats.find((c) => c.id === other)?.archived).toBe(true)
+  expect(archived.chats.find((c) => c.id === chatB)?.archived).toBe(false)
+  expect(archived.chats.find((c) => c.id === schedule.id)?.archived).toBe(false)
+  const restored = await client.workspace({ type: 'archiveProject', id: a.id, archived: false })
+  expect(restored.chats.find((c) => c.id === chatA)?.archived).toBe(false)
+  await expect(
+    client.workspace({ type: 'archiveProject', id: id(), archived: true }),
+  ).rejects.toMatchObject({ code: 'CONFLICT' })
+})
+
 test('从项目移除分组后聊天与草稿保留，确认删除聊天才删除关联版本和事件', async () => {
   const { store, client, createProject } = fixture()
   const project = { id: id(), name: '工程' }

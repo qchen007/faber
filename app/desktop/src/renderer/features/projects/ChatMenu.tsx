@@ -1,9 +1,9 @@
 import {
   DeleteOutlined,
   EditOutlined,
+  EllipsisOutlined,
   FolderOpenOutlined,
   InboxOutlined,
-  MoreOutlined,
   PushpinOutlined,
 } from '@ant-design/icons'
 import type { Chat, Project } from '@faber/sdk'
@@ -108,7 +108,7 @@ export function ChatMenu({ chat, projects, onRename, onMove, onPin, onArchive, o
         type="text"
         size="small"
         aria-label={`管理聊天 ${chat.title}`}
-        icon={<MoreOutlined />}
+        icon={<EllipsisOutlined />}
       />
     </Dropdown>
   )

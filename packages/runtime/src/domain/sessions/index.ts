@@ -4,7 +4,7 @@ import { inputText } from '../tasks/task'
 
 const name = z.string().trim().min(1).max(100)
 const projectId = z.uuid().nullable()
-export const project = z.strictObject({ id: z.uuid(), name })
+export const project = z.strictObject({ id: z.uuid(), name, pinned: z.boolean().default(false) })
 export const chatPreferences = z.strictObject({
   model: z.union([z.enum(['default', 'local']), z.uuid()]),
   contextEnabled: z.boolean(),
@@ -61,6 +61,7 @@ export const workspace = z.strictObject({
 export const workspaceChange = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('saveProject'), project }),
   z.strictObject({ type: z.literal('removeProject'), id: z.uuid() }),
+  z.strictObject({ type: z.literal('archiveProject'), id: z.uuid(), archived: z.boolean() }),
   z.strictObject({ type: z.literal('createChat'), id: z.uuid(), projectId: z.uuid() }),
   z.strictObject({ type: z.literal('configureChat'), id: z.uuid(), preferences: chatPreferences }),
   z.strictObject({ type: z.literal('resetContext'), id: z.uuid() }),
